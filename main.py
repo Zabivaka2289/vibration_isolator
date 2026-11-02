@@ -4,7 +4,7 @@
   ЛР-2: HTML-сайт            → http://127.0.0.1:8001/
   ЛР-3: REST API (JSON)      → http://127.0.0.1:8001/api/vibration_isolators
   ЛР-4: вход / профиль       → http://127.0.0.1:8001/login , /profile
-        API сессий           → /api/vibration_isolator_auth/... , /api/vibration_isolator_requests
+        API сессий           → /api/vibration_isolator_users/... , /api/vibration_isolator_requests
         документация Swagger → http://127.0.0.1:8001/docs
 
 Запуск:  python main.py
@@ -24,7 +24,7 @@ from api.vibration_isolator_auth_pages import vibration_isolator_auth_pages_rout
 
 vibration_isolator_app = FastAPI(
     title="Виброизоляция оборудования (vibration_isolator)",
-    description=("Сессионная аутентификация через куки. Выполните POST /api/vibration_isolator_auth/login — "
+    description=("Сессионная аутентификация через куки. Выполните POST /api/vibration_isolator_users/login — "
                  "браузер сохранит куку vibration_isolator_session_id и будет отправлять её сам. "
                  "Для Postman: скопируйте значение куки из Set-Cookie."),
 )
@@ -63,6 +63,8 @@ async def vibration_isolator_validation_handler(request: Request, exc: RequestVa
             msg = "должно быть числом"
         elif err["type"] == "greater_than_equal":
             msg = f"должно быть не меньше {err['ctx']['ge']}"
+        elif err["type"] == "literal_error":
+            msg = "допустимо только " + err["ctx"]["expected"].replace("or", "или")
         elif err["type"] == "bool_parsing":
             msg = "должно быть true или false"
         messages.append(f"{field}: {msg}" if field else msg)

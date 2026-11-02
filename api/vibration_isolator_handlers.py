@@ -11,34 +11,34 @@
   GET  /add                                — страница «Добавить»
   POST /add                                — сохранение нового виброизолятора в БД (ORM)
 
-Во всех запросах на чтение учитывается is_deleted = false,
-поэтому «удалённые» записи не показываются, но физически остаются в таблице.
+Показываются только опубликованные записи (status = 'published');
+удалённые (status = 'deleted') физически остаются в таблице, но не выводятся.
+Текущий пользователь — константа из функции-singleton (core/vibration_isolator_current_user.py).
 """
-import os
-import uuid
-
-from fastapi import APIRouter, Request, Depends, Form, File, UploadFile
+from fastapi import APIRouter, Request, Depends, Form, File, UploadFile, HTTPException
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select, text, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.session import get_db
-from models.vibration_isolator import VibrationIsolator
+from core.vibration_isolator_current_user import get_vibration_isolator_current_user
+from models.vibration_isolator import (
+    VibrationIsolator,
+    VIBRATION_ISOLATOR_STATUS_PUBLISHED,
+    vibration_isolator_file_url,
+)
 from models.like import Like
+from modules.vibration_isolator.dto import VibrationIsolatorCreateDto
+from modules.vibration_isolator.services.vibration_isolator_service import VibrationIsolatorService
+from modules.vibration_isolator.vibration_isolator_module import get_vibration_isolator_service
+from pydantic import ValidationError
 
 vibration_isolator_router = APIRouter()
 vibration_isolator_templates = Jinja2Templates(directory="templates")
 
-# Тестовый пользователь, от имени которого ставятся лайки (users.id = 1)
-VIBRATION_ISOLATOR_USER_ID = 1
-
-# Куда сохраняются фото/видео, загруженные на странице «Добавить»
-# (готовые фото 5 виброизоляторов лежат в MinIO: http://localhost:9000/media/...)
-VIBRATION_ISOLATOR_UPLOAD_DIR = os.path.join("static", "vibration_isolator_uploads")
-
-# Типы виброизоляторов для выпадающего списка
-VIBRATION_ISOLATOR_TYPES = ["Пружинный", "Резинометаллический"]
+# Текущий пользователь (лайки, удаление) — из функции-singleton
+VIBRATION_ISOLATOR_USER_ID = get_vibration_isolator_current_user().id
 
 
 # ---------------------------------------------------------------------------
@@ -71,24 +71,12 @@ def vibration_isolator_safe_redirect(next_url: str) -> RedirectResponse:
     return RedirectResponse(url=next_url, status_code=303)
 
 
-async def save_vibration_isolator_upload(file: UploadFile | None) -> str | None:
-    """Сохраняет загруженный файл в static/vibration_isolator_uploads и возвращает его адрес (или None)."""
-    if file is None or not file.filename:
-        return None
-    ext = os.path.splitext(file.filename)[1].lower()
-    name = f"upload_vibration_isolator_{uuid.uuid4().hex[:8]}{ext}"
-    os.makedirs(VIBRATION_ISOLATOR_UPLOAD_DIR, exist_ok=True)
-    with open(os.path.join(VIBRATION_ISOLATOR_UPLOAD_DIR, name), "wb") as out:
-        out.write(await file.read())
-    return f"/static/vibration_isolator_uploads/{name}"
-
-
 # ---------------------------------------------------------------------------
 # vibration_isolator: Плитка (каталог) + поиск — ORM
 # ---------------------------------------------------------------------------
 @vibration_isolator_router.get("/")
 async def get_vibration_isolator_catalog(request: Request, search: str = "", db: AsyncSession = Depends(get_db)):
-    stmt = select(VibrationIsolator).where(VibrationIsolator.is_deleted == False)  # noqa: E712
+    stmt = select(VibrationIsolator).where(VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_PUBLISHED)
     if search:
         # ilike — регистронезависимый поиск по части названия (PostgreSQL)
         stmt = stmt.where(VibrationIsolator.title.ilike(f"%{search}%"))
@@ -124,7 +112,7 @@ async def filter_vibration_isolators(
 ):
     stmt = (
         select(VibrationIsolator)
-        .where(VibrationIsolator.is_deleted == False)  # noqa: E712
+        .where(VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_PUBLISHED)
         .where(VibrationIsolator.stiffness.between(min_stiffness, max_stiffness))
         .order_by(VibrationIsolator.id)
     )
@@ -156,7 +144,7 @@ async def get_vibration_isolator_feed(request: Request, db: AsyncSession = Depen
     """
     ids_result = await db.execute(
         select(VibrationIsolator.id)
-        .where(VibrationIsolator.is_deleted == False)  # noqa: E712
+        .where(VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_PUBLISHED)
         .order_by(VibrationIsolator.id)
     )
     active_ids = [row[0] for row in ids_result.all()]
@@ -177,9 +165,9 @@ async def get_vibration_isolator_detail(
     row = (
         await db.execute(
             text("""
-                SELECT id, title, type, stiffness, freq, description, image_url, video_url
+                SELECT id, title, stiffness, freq, description, image, video
                 FROM vibration_isolators
-                WHERE id = :id AND is_deleted = false
+                WHERE id = :id AND status = 'published'
             """),
             {"id": vibration_isolator_id},
         )
@@ -193,10 +181,14 @@ async def get_vibration_isolator_detail(
             status_code=404,
         )
 
+    # Имена файлов из БД → полные адреса в MinIO
+    row = {**row, "image_url": vibration_isolator_file_url(row["image"]),
+           "video_url": vibration_isolator_file_url(row["video"])}
+
     # id следующей карточки для кнопки «Далее» (по кругу)
     ids_result = await db.execute(
         select(VibrationIsolator.id)
-        .where(VibrationIsolator.is_deleted == False)  # noqa: E712
+        .where(VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_PUBLISHED)
         .order_by(VibrationIsolator.id)
     )
     active_ids = [r[0] for r in ids_result.all()]
@@ -262,10 +254,10 @@ async def delete_vibration_isolator(
     await db.execute(
         text("""
             UPDATE vibration_isolators
-            SET is_deleted = true
-            WHERE id = :id
+            SET status = 'deleted'
+            WHERE id = :id AND creator_id = :user_id
         """),
-        {"id": vibration_isolator_id},
+        {"id": vibration_isolator_id, "user_id": VIBRATION_ISOLATOR_USER_ID},
     )
     await db.commit()
     return vibration_isolator_safe_redirect(next)
@@ -279,35 +271,35 @@ async def get_vibration_isolator_add_page(request: Request):
     return vibration_isolator_templates.TemplateResponse(
         request=request,
         name="vibration_isolator_add.html",
-        context={"title": "Добавить виброизолятор", "types": VIBRATION_ISOLATOR_TYPES},
+        context={"title": "Добавить виброизолятор", "error": None},
     )
 
 
 @vibration_isolator_router.post("/add")
 async def add_vibration_isolator(
-    # Обязательные поля
+    request: Request,
+    # Поля после кнопки «Далее»
     title: str = Form(...),
-    type: str = Form(...),
-    stiffness: int = Form(...),
-    freq: float = Form(...),
-    # Необязательные поля
-    description: str = Form(""),
-    photo: UploadFile | None = File(None),
-    video: UploadFile | None = File(None),
-    db: AsyncSession = Depends(get_db),
+    stiffness: str = Form(...),
+    freq: str = Form(...),
+    description: str = Form(""),          # необязательно
+    photo: UploadFile | None = File(None),  # необязательно
+    video: UploadFile | None = File(None),  # необязательно
+    service: VibrationIsolatorService = Depends(get_vibration_isolator_service),
 ):
-    new_item = VibrationIsolator(
-        title=title.strip(),
-        type=type,
-        stiffness=stiffness,
-        freq=freq,
-        description=description.strip() or None,
-        image_url=await save_vibration_isolator_upload(photo),
-        video_url=await save_vibration_isolator_upload(video),
-        is_deleted=False,
-    )
-    db.add(new_item)
-    await db.commit()
-    await db.refresh(new_item)  # получаем id, который выдала БД
+    """Та же бизнес-логика, что в REST API: создаём черновик (файлы → MinIO) и сразу публикуем."""
+    user = get_vibration_isolator_current_user()
+    try:
+        dto = VibrationIsolatorCreateDto(title=title, stiffness=stiffness, freq=freq,
+                                         description=description or None)
+        draft = await service.create_draft(user, dto, photo, video)
+        await service.publish(draft.id, user)
+    except (ValidationError, HTTPException) as error:
+        message = (error.detail if isinstance(error, HTTPException)
+                   else error.errors()[0]["msg"].removeprefix("Value error, "))
+        return vibration_isolator_templates.TemplateResponse(
+            request=request, name="vibration_isolator_add.html",
+            context={"title": "Добавить виброизолятор", "error": message}, status_code=400,
+        )
     # Сразу открываем новую карточку в ленте
-    return RedirectResponse(url=f"/vibration_isolator/{new_item.id}", status_code=303)
+    return RedirectResponse(url=f"/vibration_isolator/{draft.id}", status_code=303)

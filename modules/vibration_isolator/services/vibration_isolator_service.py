@@ -1,30 +1,41 @@
 """
-vibration_isolator: сервис с бизнес-логикой — аналог ProductsService в NestJS.
+vibration_isolator: сервис домена услуг — вся бизнес-логика ЛР-3.
 
-Бизнес-правила:
-  1. Удаление — только мягкое (is_deleted = true).
-  2. Удалённые записи не показываются в списках и по id (404).
-  3. Удалённую запись нельзя обновить (400) и нельзя загрузить ей картинку.
-  4. Жёсткость и частота > 0, название ≥ 3 символов, тип — из списка (проверяется в DTO).
-  5. При загрузке новой картинки старая удаляется из MinIO.
-  6. Клиенту отдаются подписанные ссылки на картинки, поле is_deleted не отдаётся.
+Статусы и переходы:  draft (черновик) ──PUT publish──▶ published ──DELETE──▶ deleted
+                       └─────────────────────DELETE─────────────────────────▶ deleted
+  • У создателя два разных метода: опубликовать и удалить. Вернуть в черновик нельзя.
+  • У пользователя не более ОДНОГО черновика: повторное добавление обновляет его.
+  • Удалённые (deleted) записи на клиент не передаются (404).
+  • Публиковать и удалять можно только СВОИ услуги (иначе 403).
+  • Системные поля (id, status, creator_id) вычисляются здесь, с клиента не принимаются.
+  • Текущий пользователь — из функции-singleton get_vibration_isolator_current_user().
 """
 from fastapi import HTTPException, UploadFile, status
 
-from models.vibration_isolator import VibrationIsolator
+from core.vibration_isolator_current_user import VibrationIsolatorCurrentUser
+from models.vibration_isolator import (
+    VibrationIsolator,
+    VIBRATION_ISOLATOR_STATUS_DRAFT,
+    VIBRATION_ISOLATOR_STATUS_PUBLISHED,
+    VIBRATION_ISOLATOR_STATUS_DELETED,
+)
 from modules.vibration_isolator.dto import (
     VibrationIsolatorCreateDto,
-    VibrationIsolatorUpdateDto,
-    VibrationIsolatorResponseDto,
     VibrationIsolatorFiltersDto,
+    VibrationIsolatorListItemDto,
+    VibrationIsolatorFeedItemDto,
+    VibrationIsolatorDraftDto,
+    VibrationIsolatorLikeResultDto,
 )
 from modules.vibration_isolator.repositories.vibration_isolator_repository import VibrationIsolatorRepository
 from modules.vibration_isolator.services.vibration_isolator_minio_service import (
     VibrationIsolatorMinioService,
-    VIBRATION_ISOLATOR_IMAGE_EXT,
+    VIBRATION_ISOLATOR_IMAGE_TYPES,
+    VIBRATION_ISOLATOR_VIDEO_TYPES,
 )
 
-VIBRATION_ISOLATOR_MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 МБ
+VIBRATION_ISOLATOR_MAX_IMAGE = 5 * 1024 * 1024     # 5 МБ
+VIBRATION_ISOLATOR_MAX_VIDEO = 50 * 1024 * 1024    # 50 МБ — «короткое видео»
 
 
 class VibrationIsolatorService:
@@ -32,78 +43,117 @@ class VibrationIsolatorService:
         self.repository = repository
         self.minio = minio
 
-    # ---- вспомогательное: модель БД → DTO ответа (без is_deleted, с подписанной ссылкой)
-    async def _to_response(self, item: VibrationIsolator) -> VibrationIsolatorResponseDto:
-        dto = VibrationIsolatorResponseDto.model_validate(item)
-        dto.image_url = await self.minio.get_signed_url(item.image_url)
-        return dto
+    # ---------- вспомогательное ----------
+    async def _feed_item(self, item: VibrationIsolator, user: VibrationIsolatorCurrentUser):
+        return VibrationIsolatorFeedItemDto(
+            **VibrationIsolatorDraftDto.model_validate(item).model_dump(exclude={"status"}),
+            likes=await self.repository.count_likes(item.id),
+            is_liked=int(await self.repository.is_liked(user.id, item.id)),
+        )
 
-    async def _get_active_or_404(self, vibration_isolator_id: int) -> VibrationIsolator:
+    async def _own_not_deleted(self, vibration_isolator_id: int, user: VibrationIsolatorCurrentUser):
         item = await self.repository.find_by_id(vibration_isolator_id)
-        if item is None or item.is_deleted:
-            raise HTTPException(status.HTTP_404_NOT_FOUND,
-                                f"Виброизолятор с ID {vibration_isolator_id} не найден")
+        if item is None or item.status == VIBRATION_ISOLATOR_STATUS_DELETED:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Виброизолятор с ID {vibration_isolator_id} не найден")
+        if item.creator_id != user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Можно изменять только свои виброизоляторы")
         return item
 
-    # ---- GET список
-    async def find_all(self, filters: VibrationIsolatorFiltersDto) -> list[VibrationIsolatorResponseDto]:
-        items = await self.repository.find_all(filters)
-        return [await self._to_response(item) for item in items]
+    async def _read_file(self, file: UploadFile | None, allowed: dict, max_size: int, what: str):
+        if file is None or not file.filename:
+            return None
+        if file.content_type not in allowed:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"{what}: допустимые форматы — {', '.join(sorted(set(allowed.values())))}")
+        data = await file.read()
+        if len(data) > max_size:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{what}: файл слишком большой")
+        return data, file.content_type, allowed[file.content_type]
 
-    # ---- GET один
-    async def find_by_id(self, vibration_isolator_id: int) -> VibrationIsolatorResponseDto:
-        item = await self._get_active_or_404(vibration_isolator_id)
-        return await self._to_response(item)
+    # ---------- 1. GET список (только опубликованные) + is_mine ----------
+    async def get_list(self, filters: VibrationIsolatorFiltersDto, user: VibrationIsolatorCurrentUser):
+        items = await self.repository.find_published(filters)
+        return [VibrationIsolatorListItemDto(
+                    **VibrationIsolatorDraftDto.model_validate(i).model_dump(exclude={"status"}),
+                    is_mine=int(i.creator_id == user.id))
+                for i in items]
 
-    # ---- POST
-    async def create(self, dto: VibrationIsolatorCreateDto) -> VibrationIsolatorResponseDto:
-        item = await self.repository.create(dto.model_dump())
-        return await self._to_response(item)
-
-    # ---- PUT
-    async def update(self, vibration_isolator_id: int, dto: VibrationIsolatorUpdateDto) -> VibrationIsolatorResponseDto:
-        item = await self.repository.find_by_id(vibration_isolator_id)
+    # ---------- 2. GET лента (только опубликованные) + is_liked ----------
+    async def get_feed(self, user: VibrationIsolatorCurrentUser,
+                       vibration_isolator_id: int | None = None, next_item: bool = False):
+        """Без id — первая карточка ленты.
+        С id — эта карточка; с id и next=true — следующая после неё (после последней — снова первая)."""
+        if vibration_isolator_id is None:
+            item = await self.repository.find_published_first()
+        elif next_item:
+            item = (await self.repository.find_published_after(vibration_isolator_id)
+                    or await self.repository.find_published_first())
+        else:
+            item = await self.repository.find_published_by_id(vibration_isolator_id)
         if item is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND,
-                                f"Виброизолятор с ID {vibration_isolator_id} не найден")
-        if item.is_deleted:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "Нельзя обновлять удалённый виброизолятор")
-        # exclude_unset — берём только поля, которые реально пришли в запросе
-        data = dto.model_dump(exclude_unset=True)
-        updated = await self.repository.update(vibration_isolator_id, data)
-        return await self._to_response(updated)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "В ленте нет опубликованных виброизоляторов"
+                                if vibration_isolator_id is None else
+                                f"Виброизолятор с ID {vibration_isolator_id} не найден в ленте")
+        return await self._feed_item(item, user)
 
-    # ---- DELETE (мягкое)
-    async def remove(self, vibration_isolator_id: int) -> None:
-        await self._get_active_or_404(vibration_isolator_id)
-        await self.repository.soft_delete(vibration_isolator_id)
+    # ---------- 3. GET черновик (id не указывается) ----------
+    async def get_draft(self, user: VibrationIsolatorCurrentUser) -> VibrationIsolatorDraftDto:
+        draft = await self.repository.find_draft(user.id)
+        if draft is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "У пользователя нет черновика")
+        return VibrationIsolatorDraftDto.model_validate(draft)
 
-    # ---- POST картинки в MinIO
-    async def upload_image(self, vibration_isolator_id: int, image: UploadFile | None) -> VibrationIsolatorResponseDto:
-        item = await self._get_active_or_404(vibration_isolator_id)
+    # ---------- 4. POST добавление (поля + фото + видео) → черновик ----------
+    async def create_draft(self, user: VibrationIsolatorCurrentUser, dto: VibrationIsolatorCreateDto,
+                           image: UploadFile | None, video: UploadFile | None) -> VibrationIsolatorDraftDto:
+        image_file = await self._read_file(image, VIBRATION_ISOLATOR_IMAGE_TYPES, VIBRATION_ISOLATOR_MAX_IMAGE, "Фото")
+        video_file = await self._read_file(video, VIBRATION_ISOLATOR_VIDEO_TYPES, VIBRATION_ISOLATOR_MAX_VIDEO, "Видео")
 
-        if image is None or not image.filename:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Файл не предоставлен")
-        if image.content_type not in VIBRATION_ISOLATOR_IMAGE_EXT:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "Поддерживаются только изображения (jpg, jpeg, png, gif, webp)")
-        data = await image.read()
-        if len(data) > VIBRATION_ISOLATOR_MAX_IMAGE_SIZE:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Размер файла больше 5 МБ")
+        data = dto.model_dump()
+        if image_file:
+            data["image"] = await self.minio.upload(image_file[0], image_file[1], "image", image_file[2])
+        if video_file:
+            data["video"] = await self.minio.upload(video_file[0], video_file[1], "video", video_file[2])
 
-        try:
-            old_url = item.image_url
-            new_url = await self.minio.upload_vibration_isolator_image(
-                data, vibration_isolator_id, image.content_type
-            )
-            updated = await self.repository.update(vibration_isolator_id, {"image_url": new_url})
-            if old_url:
-                await self.minio.delete_file(old_url)  # старая картинка заменяется
-        except HTTPException:
-            raise
-        except Exception as error:
-            print("vibration_isolator: ошибка при загрузке изображения:", error)
-            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
-                                "Не удалось загрузить изображение (проверьте, что MinIO запущен)")
-        return await self._to_response(updated)
+        draft = await self.repository.find_draft(user.id)
+        if draft is None:
+            # Системные поля задаёт бэкенд
+            item = await self.repository.create({**data, "status": VIBRATION_ISOLATOR_STATUS_DRAFT,
+                                                  "creator_id": user.id})
+        else:
+            # Черновик у пользователя может быть только один — обновляем его, старые файлы удаляем
+            if "image" in data:
+                await self.minio.delete(draft.image)
+            if "video" in data:
+                await self.minio.delete(draft.video)
+            item = await self.repository.update(draft.id, data)
+        return VibrationIsolatorDraftDto.model_validate(item)
+
+    # ---------- 5. PUT публикация: draft → published ----------
+    async def publish(self, vibration_isolator_id: int, user: VibrationIsolatorCurrentUser):
+        item = await self._own_not_deleted(vibration_isolator_id, user)
+        if item.status != VIBRATION_ISOLATOR_STATUS_DRAFT:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Опубликовать можно только черновик")
+        item = await self.repository.update(item.id, {"status": VIBRATION_ISOLATOR_STATUS_PUBLISHED})
+        return VibrationIsolatorDraftDto.model_validate(item)
+
+    # ---------- 6. DELETE мягкое удаление (только своё) ----------
+    async def delete(self, vibration_isolator_id: int, user: VibrationIsolatorCurrentUser) -> None:
+        item = await self._own_not_deleted(vibration_isolator_id, user)
+        await self.repository.update(item.id, {"status": VIBRATION_ISOLATOR_STATUS_DELETED})
+
+    # ---------- 7. POST лайк 0/1 ----------
+    async def like(self, vibration_isolator_id: int, user: VibrationIsolatorCurrentUser, value: int):
+        item = await self.repository.find_published_by_id(vibration_isolator_id)
+        if item is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Виброизолятор с ID {vibration_isolator_id} не найден")
+        liked = await self.repository.is_liked(user.id, item.id)
+        if value == 1 and not liked:
+            await self.repository.add_like(user.id, item.id)
+        elif value == 0 and liked:
+            await self.repository.remove_like(user.id, item.id)
+        return VibrationIsolatorLikeResultDto(
+            vibration_isolator_id=item.id,
+            is_liked=value,
+            likes=await self.repository.count_likes(item.id),
+        )

@@ -1,22 +1,43 @@
 """
-vibration_isolator: DTO ответа (аналог ProductResponseDto в NestJS).
+vibration_isolator: DTO ответов (сериализаторы) — модель БД → JSON.
 
-«Коробка», в которую кладём только то, что можно показать клиенту.
-Поля is_deleted здесь НЕТ — клиент не должен видеть флаг удаления
-(в NestJS для этого используется @Exclude()).
+  VibrationIsolatorListItemDto  — элемент списка: + is_mine  (0/1 — я создатель?)
+  VibrationIsolatorFeedItemDto  — карточка ленты: + likes, is_liked (0/1 — я лайкнул?)
+  VibrationIsolatorDraftDto     — черновик / результат добавления и публикации: + status
+  VibrationIsolatorLikeResultDto — результат лайка
+
+image_url / video_url — полные адреса файлов в MinIO, собираются из имён файлов (поля image, video).
+creator_id наружу не отдаётся — вместо него признак is_mine.
 """
 from pydantic import BaseModel, ConfigDict
 
 
-class VibrationIsolatorResponseDto(BaseModel):
-    # from_attributes=True — можно собрать DTO прямо из объекта модели SQLAlchemy
+class VibrationIsolatorBaseDto(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     title: str
-    type: str
     stiffness: int
     freq: float
     description: str | None = None
-    image_url: str | None = None   # подписанная (временная) ссылка на картинку в MinIO
+    image_url: str | None = None
     video_url: str | None = None
+
+
+class VibrationIsolatorListItemDto(VibrationIsolatorBaseDto):
+    is_mine: int  # 1 — создатель услуги = текущий пользователь, 0 — нет
+
+
+class VibrationIsolatorFeedItemDto(VibrationIsolatorBaseDto):
+    likes: int     # всего лайков у услуги
+    is_liked: int  # 1 — текущий пользователь лайкнул, 0 — нет
+
+
+class VibrationIsolatorDraftDto(VibrationIsolatorBaseDto):
+    status: str    # draft / published
+
+
+class VibrationIsolatorLikeResultDto(BaseModel):
+    vibration_isolator_id: int
+    is_liked: int
+    likes: int

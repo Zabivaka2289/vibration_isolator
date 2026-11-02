@@ -1,45 +1,30 @@
 """
-vibration_isolator: DTO для создания (POST) — аналог CreateProductDto.
+vibration_isolator: DTO полей услуги, которые заполняет пользователь (кнопка «Далее»).
 
-Валидация как у class-validator в NestJS:
-  - title       — строка, не короче 3 символов (обязательно)
-  - type        — только «Пружинный» или «Резинометаллический» (обязательно)
-  - stiffness   — целое число > 0, Н/мм (обязательно)
-  - freq        — число > 0, Гц (обязательно)
-  - description — строка до 500 символов (необязательно)
-  - video_url   — ссылка на видео (необязательно)
-extra="forbid" — лишние поля запрещены (как forbidNonWhitelisted: true).
+  title        — название, 3–100 символов     (обязательно)
+  stiffness    — жёсткость > 0, Н/мм          (обязательно)
+  freq         — собственная частота > 0, Гц  (обязательно)
+  description  — описание до 500 символов     (необязательно)
+
+Системных полей (id, status, creator_id) здесь НЕТ — их с клиента передавать
+нельзя, они вычисляются на бэкенде. Лишние поля запрещены (extra="forbid").
 """
 from pydantic import BaseModel, ConfigDict, field_validator
-
-# Допустимые типы виброизоляторов (бизнес-правило)
-VIBRATION_ISOLATOR_TYPES = ("Пружинный", "Резинометаллический")
 
 
 class VibrationIsolatorCreateDto(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str
-    type: str
     stiffness: int
     freq: float
     description: str | None = None
-    video_url: str | None = None
 
     @field_validator("title")
     @classmethod
     def vibration_isolator_check_title(cls, v: str) -> str:
-        if len(v) < 3:
-            raise ValueError("Название должно быть не менее 3 символов")
-        if len(v) > 100:
-            raise ValueError("Название должно быть не длиннее 100 символов")
-        return v
-
-    @field_validator("type")
-    @classmethod
-    def vibration_isolator_check_type(cls, v: str) -> str:
-        if v not in VIBRATION_ISOLATOR_TYPES:
-            raise ValueError("Тип должен быть «Пружинный» или «Резинометаллический»")
+        if not 3 <= len(v) <= 100:
+            raise ValueError("Название должно быть от 3 до 100 символов")
         return v
 
     @field_validator("stiffness")
@@ -61,4 +46,4 @@ class VibrationIsolatorCreateDto(BaseModel):
     def vibration_isolator_check_description(cls, v: str | None) -> str | None:
         if v is not None and len(v) > 500:
             raise ValueError("Описание должно быть не длиннее 500 символов")
-        return v
+        return v or None

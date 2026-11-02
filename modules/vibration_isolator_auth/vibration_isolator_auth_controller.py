@@ -1,10 +1,11 @@
 """
-vibration_isolator: контроллер аутентификации — аналог AuthController в NestJS.
+vibration_isolator: контроллер ДОМЕНА ПОЛЬЗОВАТЕЛЯ — /api/vibration_isolator_users.
 
-  POST /api/vibration_isolator_auth/register  — регистрация (JSON), 201
-  POST /api/vibration_isolator_auth/login     — вход: ставит куку vibration_isolator_session_id
-  POST /api/vibration_isolator_auth/logout    — выход: удаляет сессию из Redis и куку
-  GET  /api/vibration_isolator_auth/me        — кто я (нужна кука)
+  8.  POST /api/vibration_isolator_users/register  — регистрация (JSON), 201
+  9.  POST /api/vibration_isolator_users/login     — аутентификация (ЛР-3: заглушка по заданию;
+                                                     реализована сразу: ставит куку vibration_isolator_session_id)
+  10. POST /api/vibration_isolator_users/logout    — деавторизация (удаляет сессию и куку)
+      GET  /api/vibration_isolator_users/me        — кто я (ЛР-4, нужна кука)
 """
 from fastapi import APIRouter, Depends, Request, Response, status
 
@@ -23,7 +24,7 @@ from modules.vibration_isolator_auth.vibration_isolator_session_guard import (
     VibrationIsolatorCurrentUser,
 )
 
-vibration_isolator_auth_router = APIRouter(prefix="/vibration_isolator_auth", tags=["vibration_isolator_auth"])
+vibration_isolator_auth_router = APIRouter(prefix="/vibration_isolator_users", tags=["Домен пользователя: vibration_isolator_users"])
 
 
 def vibration_isolator_set_session_cookie(response: Response, session_id: str) -> None:

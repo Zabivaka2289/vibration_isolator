@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     MINIO_ENDPOINT: str = "localhost:9000"        # адрес API MinIO (не консоли 9001!)
     MINIO_ACCESS_KEY: str = "minioadmin"          # логин MinIO
     MINIO_SECRET_KEY: str = "minioadmin"          # пароль MinIO
-    MINIO_BUCKET: str = "vibration-isolator"      # бакет для картинок (в имени бакета нельзя «_»)
+    MINIO_BUCKET: str = "media"                   # бакет с фото и видео услуг (в имени бакета нельзя «_»)
     MINIO_USE_SSL: bool = False
 
     # ---- vibration_isolator: Redis для сессий (ЛР-4) ----

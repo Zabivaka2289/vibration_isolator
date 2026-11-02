@@ -1,39 +1,34 @@
 """
-vibration_isolator: репозиторий — аналог TypeORMProductsRepository в NestJS.
-
-Репозиторий — «посредник» между сервисом и БД:
-  - выполняет запросы через SQLAlchemy;
-  - возвращает объекты модели VibrationIsolator;
-  - прячет SQL от бизнес-логики.
-Никаких проверок и правил тут нет — они в сервисе.
+vibration_isolator: репозиторий — работа с таблицами vibration_isolators и likes через ORM (SQLAlchemy).
+Только запросы к БД, без бизнес-правил (они в сервисе).
 """
-from sqlalchemy import select, or_, update
+from sqlalchemy import select, or_, func, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.vibration_isolator import VibrationIsolator
+from models.like import Like
+from models.vibration_isolator import (
+    VibrationIsolator,
+    VIBRATION_ISOLATOR_STATUS_DRAFT,
+    VIBRATION_ISOLATOR_STATUS_PUBLISHED,
+)
 from modules.vibration_isolator.dto.vibration_isolator_filters_dto import VibrationIsolatorFiltersDto
 
 
 class VibrationIsolatorRepository:
     def __init__(self, db: AsyncSession):
-        # Сессия БД приходит через внедрение зависимостей (Depends), как @InjectRepository
         self.db = db
 
-    async def find_all(self, filters: VibrationIsolatorFiltersDto) -> list[VibrationIsolator]:
-        """Список с фильтрами (аналог createQueryBuilder в TypeORM)."""
-        query = select(VibrationIsolator)
+    # ---------------- vibration_isolator: услуги ----------------
+    def _published(self):
+        return select(VibrationIsolator).where(VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_PUBLISHED)
 
-        if not filters.include_deleted:
-            query = query.where(VibrationIsolator.is_deleted == False)  # noqa: E712
-
+    async def find_published(self, filters: VibrationIsolatorFiltersDto) -> list[VibrationIsolator]:
+        """Список опубликованных с фильтрами."""
+        query = self._published()
         if filters.search:
             pattern = f"%{filters.search}%"
-            query = query.where(or_(
-                VibrationIsolator.title.ilike(pattern),
-                VibrationIsolator.description.ilike(pattern),
-            ))
-        if filters.type:
-            query = query.where(VibrationIsolator.type == filters.type)
+            query = query.where(or_(VibrationIsolator.title.ilike(pattern),
+                                    VibrationIsolator.description.ilike(pattern)))
         if filters.min_stiffness is not None:
             query = query.where(VibrationIsolator.stiffness >= filters.min_stiffness)
         if filters.max_stiffness is not None:
@@ -42,38 +37,70 @@ class VibrationIsolatorRepository:
             query = query.where(VibrationIsolator.freq >= filters.min_freq)
         if filters.max_freq is not None:
             query = query.where(VibrationIsolator.freq <= filters.max_freq)
-
         result = await self.db.execute(query.order_by(VibrationIsolator.id))
         return list(result.scalars().all())
 
+    async def find_published_first(self) -> VibrationIsolator | None:
+        result = await self.db.execute(self._published().order_by(VibrationIsolator.id).limit(1))
+        return result.scalar_one_or_none()
+
+    async def find_published_after(self, vibration_isolator_id: int) -> VibrationIsolator | None:
+        """Следующая опубликованная услуга после указанного id."""
+        result = await self.db.execute(
+            self._published().where(VibrationIsolator.id > vibration_isolator_id)
+            .order_by(VibrationIsolator.id).limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def find_published_by_id(self, vibration_isolator_id: int) -> VibrationIsolator | None:
+        result = await self.db.execute(self._published().where(VibrationIsolator.id == vibration_isolator_id))
+        return result.scalar_one_or_none()
+
     async def find_by_id(self, vibration_isolator_id: int) -> VibrationIsolator | None:
-        """Одна запись по id (в том числе удалённая — решает сервис)."""
         return await self.db.get(VibrationIsolator, vibration_isolator_id)
 
+    async def find_draft(self, creator_id: int) -> VibrationIsolator | None:
+        """Черновик пользователя (не более одного)."""
+        result = await self.db.execute(
+            select(VibrationIsolator)
+            .where(VibrationIsolator.creator_id == creator_id,
+                   VibrationIsolator.status == VIBRATION_ISOLATOR_STATUS_DRAFT)
+            .order_by(VibrationIsolator.id).limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def create(self, data: dict) -> VibrationIsolator:
-        item = VibrationIsolator(**data, is_deleted=False)
+        item = VibrationIsolator(**data)
         self.db.add(item)
         await self.db.commit()
         await self.db.refresh(item)
         return item
 
     async def update(self, vibration_isolator_id: int, data: dict) -> VibrationIsolator:
-        if data:
-            await self.db.execute(
-                update(VibrationIsolator)
-                .where(VibrationIsolator.id == vibration_isolator_id)
-                .values(**data)
-            )
-            await self.db.commit()
+        await self.db.execute(
+            update(VibrationIsolator).where(VibrationIsolator.id == vibration_isolator_id).values(**data)
+        )
+        await self.db.commit()
         item = await self.find_by_id(vibration_isolator_id)
-        await self.db.refresh(item)  # перечитываем свежие значения из БД
+        await self.db.refresh(item)
         return item
 
-    async def soft_delete(self, vibration_isolator_id: int) -> None:
-        """Мягкое удаление: запись остаётся в таблице, меняется только флаг."""
-        await self.db.execute(
-            update(VibrationIsolator)
-            .where(VibrationIsolator.id == vibration_isolator_id)
-            .values(is_deleted=True)
-        )
+    # ---------------- vibration_isolator: лайки ----------------
+    async def is_liked(self, user_id: int, vibration_isolator_id: int) -> bool:
+        result = await self.db.execute(select(Like.id).where(
+            Like.user_id == user_id, Like.vibration_isolator_id == vibration_isolator_id))
+        return result.first() is not None
+
+    async def count_likes(self, vibration_isolator_id: int) -> int:
+        result = await self.db.execute(
+            select(func.count(Like.id)).where(Like.vibration_isolator_id == vibration_isolator_id))
+        return result.scalar_one()
+
+    async def add_like(self, user_id: int, vibration_isolator_id: int) -> None:
+        self.db.add(Like(user_id=user_id, vibration_isolator_id=vibration_isolator_id))
+        await self.db.commit()
+
+    async def remove_like(self, user_id: int, vibration_isolator_id: int) -> None:
+        await self.db.execute(delete(Like).where(
+            Like.user_id == user_id, Like.vibration_isolator_id == vibration_isolator_id))
         await self.db.commit()

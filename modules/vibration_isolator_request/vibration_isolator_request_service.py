@@ -24,7 +24,7 @@ class VibrationIsolatorRequestService:
     async def create(self, dto: VibrationIsolatorRequestCreateDto, author_id: int) -> VibrationIsolatorRequest:
         if dto.vibration_isolator_id is not None:
             item = await self.db.get(VibrationIsolator, dto.vibration_isolator_id)
-            if item is None or item.is_deleted:
+            if item is None or item.status != "published":
                 raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                     f"Виброизолятор с ID {dto.vibration_isolator_id} не найден")
         request = VibrationIsolatorRequest(**dto.model_dump(), author_id=author_id, status="pending")

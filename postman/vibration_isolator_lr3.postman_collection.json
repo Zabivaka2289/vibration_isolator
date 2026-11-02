@@ -1,0 +1,335 @@
+{
+  "info": {
+    "name": "vibration_isolator ЛР-3 (10 методов)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. GET список услуг с фильтром",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators?search=Пружин&min_stiffness=30&max_stiffness=80",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "Пружин",
+              "disabled": false
+            },
+            {
+              "key": "min_stiffness",
+              "value": "30",
+              "disabled": false
+            },
+            {
+              "key": "max_stiffness",
+              "value": "80",
+              "disabled": false
+            },
+            {
+              "key": "min_freq",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "max_freq",
+              "value": "",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Только опубликованные. is_mine = 1, если создатель — текущий пользователь."
+      }
+    },
+    {
+      "name": "2. POST добавление услуги (фото + видео)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators"
+          ]
+        },
+        "description": "Body → form-data. У image и video тип File → Select Files. Создаётся черновик.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "title",
+              "value": "Пружинный ТЕСТ-60",
+              "type": "text"
+            },
+            {
+              "key": "stiffness",
+              "value": "60",
+              "type": "text"
+            },
+            {
+              "key": "freq",
+              "value": "4.8",
+              "type": "text"
+            },
+            {
+              "key": "description",
+              "value": "Новый виброизолятор для насоса 100 кг",
+              "type": "text"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "video",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) { pm.collectionVariables.set('draft_id', pm.response.json().id); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. GET черновик (без id)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators/draft",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators",
+            "draft"
+          ]
+        },
+        "description": "Черновик текущего пользователя, id не указывается."
+      }
+    },
+    {
+      "name": "4. PUT публикация услуги",
+      "request": {
+        "method": "PUT",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators/{{draft_id}}/publish",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators",
+            "{{draft_id}}",
+            "publish"
+          ]
+        },
+        "description": "draft → published. {{draft_id}} подставляется из ответа запроса 2."
+      }
+    },
+    {
+      "name": "5. GET лента (без id / по id ?next=true)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators/feed",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators",
+            "feed"
+          ],
+          "query": [
+            {
+              "key": "id",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "next",
+              "value": "true",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Без параметров — первая карточка. Включи галочки id и next — следующая карточка после id. is_liked 0/1."
+      }
+    },
+    {
+      "name": "6. POST лайк 0/1",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators/1/like",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators",
+            "1",
+            "like"
+          ]
+        },
+        "description": "{\"like\": 1} — поставить, {\"like\": 0} — отменить.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"like\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "7. DELETE удаление услуги (soft delete)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolators/{{draft_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolators",
+            "{{draft_id}}"
+          ]
+        },
+        "description": "Только своя услуга. Ответ 204, статус становится deleted."
+      }
+    },
+    {
+      "name": "8. POST регистрация пользователя",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolator_users/register",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolator_users",
+            "register"
+          ]
+        },
+        "description": "Новый пользователь получает роль user.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"123\",\n  \"name\": \"Test User\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "9. POST аутентификация",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolator_users/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolator_users",
+            "login"
+          ]
+        },
+        "description": "В ЛР-3 — заглушка по заданию (реализована: ставит куку).",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"123\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "10. POST деавторизация",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/vibration_isolator_users/logout",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "vibration_isolator_users",
+            "logout"
+          ]
+        },
+        "description": "В ЛР-3 — заглушка по заданию (реализована: удаляет сессию)."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8001"
+    },
+    {
+      "key": "draft_id",
+      "value": "6"
+    }
+  ]
+}

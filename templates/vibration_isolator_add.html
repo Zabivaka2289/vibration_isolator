@@ -12,6 +12,7 @@
 </header>
 
 <main class="screen-content">
+    {% if error %}<div class="auth-error">{{ error }}</div>{% endif %}
     <form class="add-form" action="/add" method="post" enctype="multipart/form-data">
         <div class="add-section">
             <div class="add-section-title">Медиа <span class="optional">необязательно</span></div>
@@ -38,12 +39,7 @@
             <div class="add-section-title">Параметры</div>
 
             <label class="add-label">Название *</label>
-            <input class="add-field" type="text" name="title" placeholder="Например: Пружинный АР-120" required maxlength="100">
-
-            <label class="add-label">Тип виброизолятора *</label>
-            <select class="add-field" name="type" required>
-                {% for t in types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
-            </select>
+            <input class="add-field" type="text" name="title" placeholder="Например: Пружинный АР-120" required minlength="3" maxlength="100">
 
             <div class="add-row">
                 <div>

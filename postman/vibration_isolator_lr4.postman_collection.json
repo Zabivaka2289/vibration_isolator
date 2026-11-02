@@ -15,13 +15,13 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/register",
+          "raw": "{{base_url}}/api/vibration_isolator_users/register",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "register"
           ]
         },
@@ -48,13 +48,13 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/register",
+          "raw": "{{base_url}}/api/vibration_isolator_users/register",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "register"
           ]
         },
@@ -99,13 +99,13 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/login",
+          "raw": "{{base_url}}/api/vibration_isolator_users/login",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "login"
           ]
         },
@@ -127,13 +127,13 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/me",
+          "raw": "{{base_url}}/api/vibration_isolator_users/me",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "me"
           ]
         },
@@ -230,13 +230,13 @@
         "method": "POST",
         "header": [],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/logout",
+          "raw": "{{base_url}}/api/vibration_isolator_users/logout",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "logout"
           ]
         },
@@ -272,13 +272,13 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_auth/login",
+          "raw": "{{base_url}}/api/vibration_isolator_users/login",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
-            "vibration_isolator_auth",
+            "vibration_isolator_users",
             "login"
           ]
         },

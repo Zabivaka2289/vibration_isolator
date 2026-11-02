@@ -128,7 +128,7 @@ async def vibration_isolator_profile_page(
 
     user_requests = await requests_service.find_for_user(user)
     isolators = (await db.execute(
-        select(VibrationIsolator).where(VibrationIsolator.is_deleted == False)  # noqa: E712
+        select(VibrationIsolator).where(VibrationIsolator.status == "published")
         .order_by(VibrationIsolator.id)
     )).scalars().all()
 
