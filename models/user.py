@@ -10,7 +10,6 @@ vibration_isolator: модель пользователя (таблица users)
   username       — оставлен из ЛР-2, при регистрации заполняется email
 """
 from sqlalchemy import Column, Integer, String
-from sqlalchemy.orm import relationship
 
 from db.base import Base
 
@@ -26,6 +25,3 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     name = Column(String(100), nullable=True)
     role = Column(String(20), nullable=False, default="user", server_default="user")
-
-    # Заявки пользователя (аналог @HasMany(() => Request))
-    vibration_isolator_requests = relationship("VibrationIsolatorRequest", back_populates="author")

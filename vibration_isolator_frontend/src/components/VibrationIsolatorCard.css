@@ -1,0 +1,20 @@
+.vibration_isolator_card {
+  background: var(--vibration_isolator_card);
+  border: 1px solid var(--vibration_isolator_line);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  height: 100%;
+}
+.vibration_isolator_card_image { height: 130px; object-fit: cover; background: #fff; }
+.vibration_isolator_card_body { padding: 8px 10px 10px; }
+.vibration_isolator_card_title {
+  font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vibration_isolator_card_params { display: flex; gap: 4px; margin-bottom: 6px; }
+.vibration_isolator_card_params .badge { font-size: 10px; font-weight: 600; }
+.vibration_isolator_card_text {
+  font-size: 11px; color: var(--vibration_isolator_muted); line-height: 1.3; margin: 0;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}

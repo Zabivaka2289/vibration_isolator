@@ -1,0 +1,24 @@
+/* vibration_isolator: цвета темы (как в ЛР-1) */
+:root {
+  --vibration_isolator_bg: #0d0d0d;
+  --vibration_isolator_card: #1a1a1a;
+  --vibration_isolator_line: #2a2a2a;
+  --vibration_isolator_accent: #ffd700;
+  --vibration_isolator_text: #ffffff;
+  --vibration_isolator_muted: #aaaaaa;
+}
+body { margin: 0; background: #2b2b2b; }
+.vibration_isolator_page_bg { min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px 0; }
+/* фиксированный размер телефона, без адаптивности */
+.vibration_isolator_phone {
+  position: relative; width: 390px; height: 844px; flex-shrink: 0;
+  background: var(--vibration_isolator_bg); color: var(--vibration_isolator_text);
+  border-radius: 36px; border: 10px solid #111; overflow: hidden;
+  box-shadow: 0 0 30px rgba(0, 0, 0, 0.6);
+}
+.vibration_isolator_header {
+  height: 52px; display: flex; align-items: center; padding: 0 16px;
+  background: var(--vibration_isolator_card); border-bottom: 1px solid var(--vibration_isolator_line);
+  color: var(--vibration_isolator_accent); font-size: 18px; font-weight: 700;
+}
+.vibration_isolator_content { position: absolute; top: 52px; bottom: 64px; left: 0; right: 0; overflow-y: auto; }

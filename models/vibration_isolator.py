@@ -1,21 +1,24 @@
 """
 vibration_isolator: модель услуги — виброизолятор (таблица vibration_isolators).
 
-Поля, которые заполняет пользователь (страница «Добавить» → кнопка «Далее»):
-  title        — название                       (обязательно)
-  stiffness    — жёсткость, Н/мм                (обязательно)
-  freq         — собственная частота, Гц        (обязательно)
-  description  — описание                       (НЕобязательно, NULL)
-  image        — имя файла фото в MinIO          (НЕобязательно, NULL)
-  video        — имя файла видео в MinIO         (НЕобязательно, NULL)
+Страница «Добавить» в два шага:
+  шаг 1, кнопка «Далее» (создаётся черновик):
+    title        — название                       (NOT NULL — заполняется сразу)
+    image        — имя файла фото в MinIO          (NOT NULL — заполняется сразу)
+    video        — имя файла видео в MinIO         (NOT NULL — заполняется сразу)
+  шаг 2, кнопка «Опубликовать» (у черновика эти поля ещё пустые → NULL):
+    description  — краткое описание               (NULL)
+    stiffness    — жёсткость, Н/мм                (NULL до публикации)
+    freq         — собственная частота, Гц        (NULL до публикации)
 
 Системные поля (с клиента менять нельзя, вычисляются на бэкенде):
   id           — первичный ключ
   status       — draft (черновик) → published (опубликован) → deleted (удалён)
   creator_id   — создатель услуги (FK → users.id)
-created_at НЕ добавляется.
+  created_at   — дата создания (по кнопке «Далее»)
+  formed_at    — дата формирования (по кнопке «Опубликовать»), до публикации NULL
 """
-from sqlalchemy import Column, Integer, String, Float, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, func
 
 from core.config import settings
 from db.base import Base
@@ -38,14 +41,16 @@ class VibrationIsolator(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(100), nullable=False)
-    stiffness = Column(Integer, nullable=False)
-    freq = Column(Float, nullable=False)
+    stiffness = Column(Integer, nullable=True)
+    freq = Column(Float, nullable=True)
     description = Column(String(500), nullable=True)
-    image = Column(String(255), nullable=True)
-    video = Column(String(255), nullable=True)
+    image = Column(String(255), nullable=False)
+    video = Column(String(255), nullable=False)
     status = Column(String(20), nullable=False,
                     default=VIBRATION_ISOLATOR_STATUS_DRAFT, server_default=VIBRATION_ISOLATOR_STATUS_DRAFT)
     creator_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, nullable=False, server_default=func.now())
+    formed_at = Column(DateTime, nullable=True)
 
     # Полные адреса файлов — вычисляются, в БД хранится только имя файла
     @property

@@ -1,118 +1,198 @@
 {
   "info": {
-    "name": "vibration_isolator Сессии и куки (ЛР-4)",
+    "name": "vibration_isolator ЛР-4",
+    "description": "Кука берётся из браузера: DevTools → Application → Cookies → vibration_isolator_session_id. Вставьте значение в переменную коллекции vibration_isolator_session_id (вкладка Variables).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "1. Регистрация",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/register",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_users",
-            "register"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"123\",\n  \"name\": \"Test User\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "2. Регистрация повторно → 409",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/register",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_users",
-            "register"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"123\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "3. Заявки без входа → 401",
+      "name": "4. GET список — гость (без куки)",
       "request": {
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests",
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators?search=Пружинный&min_stiffness=30",
+          "protocol": "http",
           "host": [
-            "{{base_url}}"
+            "127",
+            "0",
+            "0",
+            "1"
           ],
+          "port": "8001",
           "path": [
             "api",
-            "vibration_isolator_requests"
+            "vibration_isolators"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "Пружинный"
+            },
+            {
+              "key": "min_stiffness",
+              "value": "30"
+            }
+          ]
+        },
+        "description": "Скрин 4: работает без куки, is_mine = 0"
+      }
+    },
+    {
+      "name": "5. GET список — с кукой",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators?search=Пружинный&min_stiffness=30",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "Пружинный"
+            },
+            {
+              "key": "min_stiffness",
+              "value": "30"
+            }
+          ]
+        },
+        "description": "Скрин 5: тот же запрос с заголовком Cookie, is_mine = 1 у своих"
+      }
+    },
+    {
+      "name": "«Далее» — создать черновик (с кукой)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators"
+          ]
+        },
+        "description": "Подготовка к скринам 6–7: черновик для публикации. creator_id подставится из сессии.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "title",
+              "value": "Пружинный ТЕСТ-60",
+              "type": "text"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "video",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) pm.collectionVariables.set('draft_id', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "GET черновик (с кукой)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/draft",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators",
+            "draft"
           ]
         },
         "description": ""
       }
     },
     {
-      "name": "4. Вход (смотри Set-Cookie)",
+      "name": "6. PUT публикация — гость → 401",
       "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
+        "method": "PUT",
+        "header": [],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/login",
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/{{draft_id}}/publish",
+          "protocol": "http",
           "host": [
-            "{{base_url}}"
+            "127",
+            "0",
+            "0",
+            "1"
           ],
+          "port": "8001",
           "path": [
             "api",
-            "vibration_isolator_users",
-            "login"
+            "vibration_isolators",
+            "{{draft_id}}",
+            "publish"
           ]
         },
-        "description": "После Send: вкладка ответа Headers → Set-Cookie. Postman сам сохраняет куку (кнопка Cookies под Send).",
+        "description": "Скрин 6: без куки — 401",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"123\"\n}",
+          "raw": "{\n  \"description\": \"Для насосного агрегата\",\n  \"stiffness\": 60,\n  \"freq\": 4.8\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -122,15 +202,176 @@
       }
     },
     {
-      "name": "5. Кто я",
+      "name": "7. PUT публикация — с кукой → 200",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/{{draft_id}}/publish",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators",
+            "{{draft_id}}",
+            "publish"
+          ]
+        },
+        "description": "Скрин 7: status = published, formed_at заполнена",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"description\": \"Для насосного агрегата\",\n  \"stiffness\": 60,\n  \"freq\": 4.8\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET лента (без id)",
       "request": {
         "method": "GET",
-        "header": [],
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/me",
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/feed",
+          "protocol": "http",
           "host": [
-            "{{base_url}}"
+            "127",
+            "0",
+            "0",
+            "1"
           ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators",
+            "feed"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "GET лента ?id&next=true",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/feed?id=1&next=true",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators",
+            "feed"
+          ],
+          "query": [
+            {
+              "key": "id",
+              "value": "1"
+            },
+            {
+              "key": "next",
+              "value": "true"
+            }
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "POST лайк (с кукой)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolators/1/like",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
+          "path": [
+            "api",
+            "vibration_isolators",
+            "1",
+            "like"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"like\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET me (с кукой)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://127.0.0.1:8001/api/vibration_isolator_users/me",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8001",
           "path": [
             "api",
             "vibration_isolator_users",
@@ -141,99 +382,26 @@
       }
     },
     {
-      "name": "6. Создать заявку (автор из сессии)",
+      "name": "POST logout (с кукой)",
       "request": {
         "method": "POST",
         "header": [
           {
-            "key": "Content-Type",
-            "value": "application/json"
+            "key": "Cookie",
+            "value": "vibration_isolator_session_id={{vibration_isolator_session_id}}",
+            "type": "text"
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests",
+          "raw": "http://127.0.0.1:8001/api/vibration_isolator_users/logout",
+          "protocol": "http",
           "host": [
-            "{{base_url}}"
+            "127",
+            "0",
+            "0",
+            "1"
           ],
-          "path": [
-            "api",
-            "vibration_isolator_requests"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"title\": \"Заявка на виброизолятор для насоса\",\n  \"description\": \"Нужно 4 шт. под насос 120 кг\",\n  \"vibration_isolator_id\": 1\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "7. Мои заявки",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_requests"
-          ]
-        },
-        "description": ""
-      }
-    },
-    {
-      "name": "8. Сменить статус user'ом → 403",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests/1/status",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_requests",
-            "1",
-            "status"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"status\": \"approved\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "9. Выход",
-      "request": {
-        "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/logout",
-          "host": [
-            "{{base_url}}"
-          ],
+          "port": "8001",
           "path": [
             "api",
             "vibration_isolator_users",
@@ -242,115 +410,16 @@
         },
         "description": ""
       }
-    },
-    {
-      "name": "10. Заявки после выхода → 401",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_requests"
-          ]
-        },
-        "description": ""
-      }
-    },
-    {
-      "name": "11. Вход модератором",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_users/login",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_users",
-            "login"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"email\": \"moderator@vibration.ru\",\n  \"password\": \"123\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "12. Все заявки (модератор)",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_requests"
-          ]
-        },
-        "description": ""
-      }
-    },
-    {
-      "name": "13. Одобрить заявку (модератор)",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/vibration_isolator_requests/1/status",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "vibration_isolator_requests",
-            "1",
-            "status"
-          ]
-        },
-        "description": "",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"status\": \"approved\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
     }
   ],
   "variable": [
     {
-      "key": "base_url",
-      "value": "http://127.0.0.1:8001"
+      "key": "vibration_isolator_session_id",
+      "value": "ВСТАВЬТЕ_ИЗ_БРАУЗЕРА"
+    },
+    {
+      "key": "draft_id",
+      "value": "6"
     }
   ]
 }

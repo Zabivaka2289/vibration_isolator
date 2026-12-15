@@ -5,20 +5,14 @@ vibration_isolator: HTML-страницы входа, регистрации и 
   GET  /login                             — форма входа
   POST /login                             — вход: кука vibration_isolator_session_id → редирект на /profile
   GET  /register, POST /register          — регистрация
-  GET  /profile                           — профиль + заявки (без куки → редирект на /login)
-  POST /profile/requests                  — создать заявку из формы
-  POST /profile/requests/{id}/status      — модератор меняет статус
+  GET  /profile                           — профиль (без куки → редирект на /login)
   POST /logout                            — выход: сессия удаляется из Redis, кука стирается
 """
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.session import get_db
-from models.vibration_isolator import VibrationIsolator
 from modules.vibration_isolator_auth.vibration_isolator_auth_controller import (
     vibration_isolator_set_session_cookie,
 )
@@ -28,17 +22,9 @@ from modules.vibration_isolator_auth.vibration_isolator_auth_service import (
     get_vibration_isolator_auth_service,
 )
 from modules.vibration_isolator_auth.vibration_isolator_session_guard import VIBRATION_ISOLATOR_SESSION_COOKIE
-from modules.vibration_isolator_request.vibration_isolator_request_dto import VibrationIsolatorRequestCreateDto
-from modules.vibration_isolator_request.vibration_isolator_request_service import (
-    VibrationIsolatorRequestService,
-    get_vibration_isolator_request_service,
-)
-from models.vibration_isolator_request import VIBRATION_ISOLATOR_REQUEST_STATUSES
 
 vibration_isolator_auth_pages_router = APIRouter()
 vibration_isolator_auth_templates = Jinja2Templates(directory="templates")
-
-VIBRATION_ISOLATOR_STATUS_LABELS = {"pending": "На рассмотрении", "approved": "Одобрена", "rejected": "Отклонена"}
 
 
 async def vibration_isolator_page_user(request: Request, auth: VibrationIsolatorAuthService):
@@ -112,80 +98,19 @@ async def vibration_isolator_register_submit(
 
 
 # ---------------------------------------------------------------------------
-# vibration_isolator: Профиль и заявки
+# vibration_isolator: Профиль
 # ---------------------------------------------------------------------------
 @vibration_isolator_auth_pages_router.get("/profile", include_in_schema=False)
 async def vibration_isolator_profile_page(
     request: Request,
     auth: VibrationIsolatorAuthService = Depends(get_vibration_isolator_auth_service),
-    requests_service: VibrationIsolatorRequestService = Depends(get_vibration_isolator_request_service),
-    db: AsyncSession = Depends(get_db),
-    error: str = "",
 ):
     user = await vibration_isolator_page_user(request, auth)
     if user is None:
         return RedirectResponse("/login", status_code=303)  # нет сессии → на вход
-
-    user_requests = await requests_service.find_for_user(user)
-    isolators = (await db.execute(
-        select(VibrationIsolator).where(VibrationIsolator.status == "published")
-        .order_by(VibrationIsolator.id)
-    )).scalars().all()
-
     return vibration_isolator_auth_templates.TemplateResponse(
-        request=request, name="vibration_isolator_profile.html",
-        context={
-            "user": user,
-            "vibration_isolator_requests": user_requests,
-            "vibration_isolators": isolators,
-            "isolator_titles": {i.id: i.title for i in isolators},
-            "status_labels": VIBRATION_ISOLATOR_STATUS_LABELS,
-            "statuses": VIBRATION_ISOLATOR_REQUEST_STATUSES,
-            "error": error,
-        },
+        request=request, name="vibration_isolator_profile.html", context={"user": user},
     )
-
-
-@vibration_isolator_auth_pages_router.post("/profile/requests", include_in_schema=False)
-async def vibration_isolator_profile_create_request(
-    request: Request,
-    title: str = Form(...),
-    description: str = Form(""),
-    vibration_isolator_id: str = Form(""),
-    auth: VibrationIsolatorAuthService = Depends(get_vibration_isolator_auth_service),
-    requests_service: VibrationIsolatorRequestService = Depends(get_vibration_isolator_request_service),
-):
-    user = await vibration_isolator_page_user(request, auth)
-    if user is None:
-        return RedirectResponse("/login", status_code=303)
-    try:
-        dto = VibrationIsolatorRequestCreateDto(
-            title=title, description=description or None,
-            vibration_isolator_id=int(vibration_isolator_id) if vibration_isolator_id else None,
-        )
-        await requests_service.create(dto, author_id=user.id)
-    except (ValidationError, HTTPException) as error:
-        message = (error.detail if isinstance(error, HTTPException)
-                   else error.errors()[0]["msg"].removeprefix("Value error, "))
-        return RedirectResponse(f"/profile?error={message}", status_code=303)
-    return RedirectResponse("/profile", status_code=303)
-
-
-@vibration_isolator_auth_pages_router.post("/profile/requests/{request_id}/status", include_in_schema=False)
-async def vibration_isolator_profile_set_status(
-    request: Request,
-    request_id: int,
-    status: str = Form(...),
-    auth: VibrationIsolatorAuthService = Depends(get_vibration_isolator_auth_service),
-    requests_service: VibrationIsolatorRequestService = Depends(get_vibration_isolator_request_service),
-):
-    user = await vibration_isolator_page_user(request, auth)
-    if user is None:
-        return RedirectResponse("/login", status_code=303)
-    if user.role != "moderator" or status not in VIBRATION_ISOLATOR_REQUEST_STATUSES:
-        return RedirectResponse("/profile?error=Менять статус может только модератор", status_code=303)
-    await requests_service.set_status(request_id, status)
-    return RedirectResponse("/profile", status_code=303)
 
 
 # ---------------------------------------------------------------------------

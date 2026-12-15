@@ -1,7 +1,8 @@
 {# «Лента» — одна карточка виброизолятора на весь экран телефона.
    vibration_isolator — строка из БД (получена курсором по id)
    next_id            — id следующей карточки для кнопки «Далее»
-   likes_count / is_liked — лайки из таблицы likes #}
+   likes_count / is_liked — лайки из таблицы likes
+   attributes         — дополнительные поля (атрибуты и значения) #}
 {% extends "vibration_isolator_base.html" %}
 {% set nav_active = 'feed' %}
 {% set item = vibration_isolator %}
@@ -62,6 +63,14 @@
             <span>Жёсткость: {{ item.stiffness }} Н/мм</span>
             <span>Частота: {{ item.freq }} Гц</span>
         </div>
+        {% if attributes %}
+        <!-- Дополнительные поля: наименования атрибутов и их значения -->
+        <ul class="desc-attributes" id="vibration_isolator_attributes">
+            {% for a in attributes %}
+            <li><span class="attr-name">{{ a.name }}:</span> {{ a.value }}{% if a.unit %} {{ a.unit }}{% endif %}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
         {% if item.description %}
         <div class="desc-text-wrapper" id="descBox">
             <span class="desc-short">{{ item.description[:80] }}{% if item.description|length > 80 %}…{% endif %}</span>

@@ -5,6 +5,7 @@ vibration_isolator: сервис аутентификации — аналог A
   login            — проверка email/пароля → новая сессия в Redis → sessionId
   logout           — удаление сессии из Redis
   validate_session — sessionId → пользователь (иначе 401)
+  optional_user    — sessionId → пользователь или None (гость), без ошибки
 """
 import secrets
 
@@ -41,7 +42,7 @@ class VibrationIsolatorAuthService:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
         # Случайный, непредсказуемый идентификатор сессии
         session_id = secrets.token_urlsafe(32)
-        await self.sessions.create(session_id, user.id)
+        await self.sessions.create(session_id, user.id, user.email, user.name)
         return session_id, user
 
     async def logout(self, session_id: str) -> None:
@@ -57,6 +58,13 @@ class VibrationIsolatorAuthService:
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Пользователь не найден")
         return user
+
+    async def optional_user(self, session_id: str | None) -> User | None:
+        """Для методов чтения: с кукой — пользователь, без куки — гость (None)."""
+        try:
+            return await self.validate_session(session_id)
+        except HTTPException:
+            return None
 
 
 def get_vibration_isolator_auth_service(

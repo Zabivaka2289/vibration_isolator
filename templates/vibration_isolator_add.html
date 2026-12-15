@@ -1,4 +1,7 @@
-{# «Добавить» — форма нового виброизолятора. Отправляется POST /add и сохраняется в БД.
+{# «Добавить» — два шага (ЛР-2/ЛР-3):
+   1) черновика нет  → название, фото, видео, кнопка «Далее»        (POST /add — создаётся черновик)
+   2) черновик есть  → те же данные заполнены + описание, жёсткость,
+                       частота, кнопка «Опубликовать»               (POST /add/publish)
    Обязательные поля помечены *, необязательные — подписью «необязательно». #}
 {% extends "vibration_isolator_base.html" %}
 {% set nav_active = 'add' %}
@@ -13,19 +16,20 @@
 
 <main class="screen-content">
     {% if error %}<div class="auth-error">{{ error }}</div>{% endif %}
+
+    {% if not draft %}
+    <!-- ===== ШАГ 1: название + фото + видео → «Далее» ===== -->
+    <div class="add-steps"><span class="active">1. Медиа и название</span><span>2. Описание и параметры</span></div>
     <form class="add-form" action="/add" method="post" enctype="multipart/form-data">
         <div class="add-section">
             <div class="add-section-title">Медиа <span class="optional">необязательно</span></div>
             <div class="add-media-grid">
-                <!-- Кнопка-картинка «Фото». Картинка есть в ОБОИХ состояниях:
-                     до выбора — иконка, после выбора — превью выбранного фото -->
                 <label class="add-media-box" id="photoBox">
                     <img class="media-icon" src="/static/img/icon_photo.svg" alt="">
                     <img class="media-preview" id="photoPreview" alt="">
                     <span class="media-caption" id="photoCaption">Фото</span>
                     <input type="file" name="photo" accept="image/*" id="photoInput" hidden>
                 </label>
-                <!-- Кнопка-картинка «Видео» — так же: иконка до выбора, кадр видео после -->
                 <label class="add-media-box" id="videoBox">
                     <img class="media-icon" src="/static/img/icon_video.svg" alt="">
                     <video class="media-preview" id="videoPreview" muted playsinline></video>
@@ -36,29 +40,67 @@
         </div>
 
         <div class="add-section">
-            <div class="add-section-title">Параметры</div>
-
+            <div class="add-section-title">Название</div>
             <label class="add-label">Название *</label>
-            <input class="add-field" type="text" name="title" placeholder="Например: Пружинный АР-120" required minlength="3" maxlength="100">
+            <input class="add-field" type="text" name="title" placeholder="Например: Пружинный АР-120"
+                   required minlength="3" maxlength="100">
+        </div>
 
+        <button type="submit" class="add-submit-btn">Далее →</button>
+        <div class="add-note">По «Далее» создаётся черновик. Описание и параметры — на следующем шаге.</div>
+    </form>
+
+    {% else %}
+    <!-- ===== ШАГ 2: черновик уже есть → описание + 2 поля по теме → «Опубликовать» ===== -->
+    <div class="add-steps"><span class="done">1. Медиа и название ✓</span><span class="active">2. Описание и параметры</span></div>
+    <form class="add-form" action="/add/publish" method="post">
+        <input type="hidden" name="draft_id" value="{{ draft.id }}">
+
+        <div class="add-section">
+            <div class="add-section-title">Черновик #{{ draft.id }}</div>
+            <div class="add-media-grid">
+                <div class="add-media-box filled">
+                    <img class="media-icon" src="/static/img/icon_photo.svg" alt="">
+                    <img class="media-preview" src="{{ draft.image_url or '/static/img/no_image.svg' }}" alt="">
+                    <span class="media-caption">Фото</span>
+                </div>
+                <div class="add-media-box filled">
+                    <img class="media-icon" src="/static/img/icon_video.svg" alt="">
+                    {% if draft.video_url %}
+                    <video class="media-preview" src="{{ draft.video_url }}" muted playsinline></video>
+                    {% else %}
+                    <img class="media-preview" src="/static/img/no_video.svg" alt="">
+                    {% endif %}
+                    <span class="media-caption">Видео</span>
+                </div>
+            </div>
+            <label class="add-label" style="margin-top:10px">Название</label>
+            <input class="add-field" type="text" value="{{ draft.title }}" disabled>
+        </div>
+
+        <div class="add-section">
+            <div class="add-section-title">Параметры</div>
             <div class="add-row">
                 <div>
                     <label class="add-label">Жёсткость, Н/мм *</label>
-                    <input class="add-field" type="number" name="stiffness" placeholder="45" min="1" required>
+                    <input class="add-field" type="number" name="stiffness" placeholder="45" min="1" required
+                           value="{{ draft.stiffness or '' }}">
                 </div>
                 <div>
                     <label class="add-label">Собств. частота, Гц *</label>
-                    <input class="add-field" type="number" name="freq" placeholder="4.2" step="0.1" min="0.1" required>
+                    <input class="add-field" type="number" name="freq" placeholder="4.2" step="0.1" min="0.1" required
+                           value="{{ draft.freq or '' }}">
                 </div>
             </div>
-
             <label class="add-label">Описание <span class="optional">необязательно</span></label>
-            <textarea class="add-field textarea" name="description" maxlength="500" placeholder="Описание виброизолятора..."></textarea>
+            <textarea class="add-field textarea" name="description" maxlength="500"
+                      placeholder="Краткое описание виброизолятора...">{{ draft.description or '' }}</textarea>
         </div>
 
         <button type="submit" class="add-submit-btn">Опубликовать</button>
-        <div class="add-note">* — обязательные поля. Запись сохраняется в базу данных.</div>
+        <div class="add-note">* — обязательные поля. После публикации карточка появится в ленте и плитке.</div>
     </form>
+    {% endif %}
 </main>
 {% endblock %}
 
@@ -84,7 +126,9 @@
             caption.textContent = label + ' ✓ (заменить)';
         });
     }
-    vibrationIsolatorBindPreview('photoInput', 'photoBox', 'photoPreview', 'photoCaption', 'Фото');
-    vibrationIsolatorBindPreview('videoInput', 'videoBox', 'videoPreview', 'videoCaption', 'Видео');
+    if (document.getElementById('photoInput')) {   // только на шаге 1
+        vibrationIsolatorBindPreview('photoInput', 'photoBox', 'photoPreview', 'photoCaption', 'Фото');
+        vibrationIsolatorBindPreview('videoInput', 'videoBox', 'videoPreview', 'videoCaption', 'Видео');
+    }
 </script>
 {% endblock %}

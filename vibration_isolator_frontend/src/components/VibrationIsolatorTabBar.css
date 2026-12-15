@@ -1,0 +1,12 @@
+.vibration_isolator_tabbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 64px;
+  display: flex; flex-wrap: nowrap;
+  background: var(--vibration_isolator_card); border-top: 1px solid var(--vibration_isolator_line); z-index: 20;
+}
+.vibration_isolator_tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: none; border: none; color: #777 !important; font-size: 12px; padding: 6px 0;
+}
+.vibration_isolator_tab.active { color: var(--vibration_isolator_accent) !important; font-weight: 600; }
+.vibration_isolator_tab.disabled, .vibration_isolator_tab:disabled { color: #444 !important; opacity: 0.6; }
+.vibration_isolator_tab_icon { font-size: 19px; line-height: 1; }

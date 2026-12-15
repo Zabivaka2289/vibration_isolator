@@ -1,0 +1,6 @@
+.vibration_isolator_filter { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.vibration_isolator_filter_search { background: #111; color: #fff; border-color: var(--vibration_isolator_line); }
+.vibration_isolator_filter_range .input-group-text { background: #222; color: var(--vibration_isolator_muted); border-color: var(--vibration_isolator_line); font-size: 12px; }
+.vibration_isolator_filter_range .form-control { background: #111; color: #fff; border-color: var(--vibration_isolator_line); }
+.vibration_isolator_filter_buttons { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+.vibration_isolator_filter_buttons .btn { font-weight: 600; font-size: 14px; }

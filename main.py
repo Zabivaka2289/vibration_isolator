@@ -4,7 +4,7 @@
   ЛР-2: HTML-сайт            → http://127.0.0.1:8001/
   ЛР-3: REST API (JSON)      → http://127.0.0.1:8001/api/vibration_isolators
   ЛР-4: вход / профиль       → http://127.0.0.1:8001/login , /profile
-        API сессий           → /api/vibration_isolator_users/... , /api/vibration_isolator_requests
+        API сессий           → /api/vibration_isolator_users/...
         документация Swagger → http://127.0.0.1:8001/docs
 
 Запуск:  python main.py
@@ -19,14 +19,28 @@ import uvicorn
 from api.vibration_isolator_handlers import vibration_isolator_router
 from modules.vibration_isolator.controllers.vibration_isolator_controller import vibration_isolator_api_router
 from modules.vibration_isolator_auth.vibration_isolator_auth_controller import vibration_isolator_auth_router
-from modules.vibration_isolator_request.vibration_isolator_request_controller import vibration_isolator_request_router
 from api.vibration_isolator_auth_pages import vibration_isolator_auth_pages_router
 
 vibration_isolator_app = FastAPI(
     title="Виброизоляция оборудования (vibration_isolator)",
-    description=("Сессионная аутентификация через куки. Выполните POST /api/vibration_isolator_users/login — "
-                 "браузер сохранит куку vibration_isolator_session_id и будет отправлять её сам. "
-                 "Для Postman: скопируйте значение куки из Set-Cookie."),
+    version="4.0",
+    description=(
+        "REST API каталога виброизоляторов.\n\n"
+        "**Авторизация — сессия в Redis + кука `vibration_isolator_session_id` (HttpOnly).**\n\n"
+        "1. Выполните `POST /api/vibration_isolator_users/login` (moderator@vibration.ru / 123) — "
+        "браузер сохранит куку и дальше будет отправлять её сам.\n"
+        "2. Без авторизации доступно только чтение: список и лента.\n"
+        "3. С авторизацией — методы создателя (отмечены 🔒): черновик, «Далее», «Опубликовать», "
+        "удаление, лайк, logout, me.\n\n"
+        "Для Postman: скопируйте значение куки из DevTools → Application → Cookies и передайте "
+        "в заголовке `Cookie: vibration_isolator_session_id=...`."
+    ),
+    openapi_tags=[
+        {"name": "Домен услуг: vibration_isolators",
+         "description": "Виброизоляторы: чтение — для всех, изменение — для создателя (по сессии)."},
+        {"name": "Домен пользователя: vibration_isolator_users",
+         "description": "Регистрация, вход (создаёт сессию в Redis и ставит куку), выход."},
+    ],
 )
 
 # Статика: CSS, иконки и файлы, загруженные через «Добавить».
@@ -34,14 +48,13 @@ vibration_isolator_app = FastAPI(
 vibration_isolator_app.mount("/static", StaticFiles(directory="static"), name="vibration_isolator_static")
 
 # ЛР-2: HTML-страницы (api/vibration_isolator_handlers.py)
-vibration_isolator_app.include_router(vibration_isolator_router)
+vibration_isolator_app.include_router(vibration_isolator_router, include_in_schema=False)  # HTML в Swagger не показываем
 
 # ЛР-3: REST API с общим префиксом /api (как app.setGlobalPrefix('api') в NestJS)
 vibration_isolator_app.include_router(vibration_isolator_api_router, prefix="/api")
 
-# ЛР-4: сессии и куки — API входа/выхода, заявки и HTML-страницы /login, /register, /profile
+# ЛР-4: сессии и куки — API входа/выхода и HTML-страницы /login, /register, /profile
 vibration_isolator_app.include_router(vibration_isolator_auth_router, prefix="/api")
-vibration_isolator_app.include_router(vibration_isolator_request_router, prefix="/api")
 vibration_isolator_app.include_router(vibration_isolator_auth_pages_router)
 
 

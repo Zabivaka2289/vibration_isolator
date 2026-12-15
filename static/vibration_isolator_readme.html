@@ -1,0 +1,609 @@
+<!doctype html><html><head><meta charset="utf-8"><title>README.md — vibration_isolator</title><style>body{font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:980px;margin:20px auto;padding:0 16px;color:#1f2328;font-size:14px;line-height:1.5}
+h1,h2{border-bottom:1px solid #d1d9e0;padding-bottom:.3em}h1{font-size:2em}h2{font-size:1.5em}h3{font-size:1.25em}
+table{border-collapse:collapse;margin:10px 0;width:100%}th,td{border:1px solid #d1d9e0;padding:5px 10px;text-align:left;vertical-align:top}tr:nth-child(2n){background:#f6f8fa}
+code{background:#eff1f3;padding:.1em .35em;border-radius:5px;font-size:85%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none}</style></head><body><div style="color:#59636e;font-size:13px;margin-bottom:8px">vibration_isolator / README.md</div><h1>vibration_isolator — «Виброизоляция оборудования»</h1>
+<p>Веб-сервис каталога виброизоляторов (услуга = <code>vibration_isolator</code>).
+FastAPI + PostgreSQL (SQLAlchemy, Alembic) + MinIO (фото/видео) + Redis (сессии, ЛР-4).</p>
+<ul>
+<li>ЛР-2 — HTML-сайт: Плитка, Лента, Добавить (<code>/</code>, <code>/feed</code>, <code>/add</code>)</li>
+<li><strong>ЛР-3 — REST API: 10 методов</strong> (<code>/api/...</code>), описаны ниже</li>
+<li><strong>ЛР-4 — авторизация: сессии в Redis + куки, Swagger</strong> (<code>/docs</code>), описано в конце</li>
+</ul>
+<h2>Тема</h2>
+<p><strong>Виброизоляция оборудования</strong> — каталог виброизоляторов. Услуга = виброизолятор (<code>vibration_isolator</code>).
+- Поля по теме: <strong>жёсткость</strong> <code>stiffness</code>, Н/мм и <strong>собственная частота</strong> <code>freq</code>, Гц.
+- Фильтрация (плитка, <code>GET /api/vibration_isolators</code>): по <strong>жёсткости</strong> от и до (<code>min_stiffness</code>, <code>max_stiffness</code>).
+- Стек: FastAPI. Все имена в коде, файлах и адресах — с приставкой <code>vibration_isolator</code>.</p>
+<h3>Цвета (static/css/vibration_isolator_style.css)</h3>
+<table>
+<thead>
+<tr>
+<th>Элемент</th>
+<th>Цвет</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Фон</td>
+<td><code>#0D0D0D</code> (<code>--bg</code>), вокруг «телефона» <code>#2B2B2B</code></td>
+</tr>
+<tr>
+<td>Текст</td>
+<td><code>#FFFFFF</code> (<code>--text</code>), второстепенный <code>#AAAAAA</code> (<code>--muted</code>)</td>
+</tr>
+<tr>
+<td>Кнопка</td>
+<td><code>#FFD700</code> (<code>--accent</code>, жёлтый) с текстом <code>#0D0D0D</code></td>
+</tr>
+<tr>
+<td>Карточка</td>
+<td><code>#1A1A1A</code> (<code>--card</code>), рамка <code>#2A2A2A</code> (<code>--line</code>)</td>
+</tr>
+<tr>
+<td>Шапка (хедер) и нижняя панель навигации</td>
+<td><code>#1A1A1A</code> (<code>--card</code>), заголовок и активный пункт <code>#FFD700</code>, неактивный пункт <code>#777777</code></td>
+</tr>
+<tr>
+<td>Лайк</td>
+<td><code>#FF4757</code> (<code>--like</code>)</td>
+</tr>
+</tbody>
+</table>
+<h2>Запуск</h2>
+<pre><code class="language-bash">docker-compose up -d                  # PostgreSQL (порт 55432) + Adminer (8081) + Redis (56379)
+python -m venv venv
+venv\Scripts\activate                 # Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head                  # миграции 0001 → … → 0006
+# чистая база: Adminer http://localhost:8081 → «SQL-команда» → sql/seed.sql
+python main.py                        # http://127.0.0.1:8001 , Swagger: /docs
+</code></pre>
+<p>MinIO должен быть запущен: API <code>http://localhost:9000</code>, консоль <code>http://localhost:9001</code>, бакет <code>media</code>.
+Логин/пароль MinIO — в <code>.env</code> (<code>MINIO_ACCESS_KEY</code>, <code>MINIO_SECRET_KEY</code>).</p>
+<hr />
+<h2>Таблицы БД</h2>
+<h3><code>users</code> — пользователи</h3>
+<table>
+<thead>
+<tr>
+<th>Поле</th>
+<th>Тип</th>
+<th>NULL</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>id</td>
+<td>INTEGER, PK</td>
+<td>нет</td>
+<td>идентификатор</td>
+</tr>
+<tr>
+<td>username</td>
+<td>VARCHAR(255), UNIQUE</td>
+<td>нет</td>
+<td>логин (= email)</td>
+</tr>
+<tr>
+<td>email</td>
+<td>VARCHAR(255), UNIQUE</td>
+<td>нет</td>
+<td>почта, используется для входа</td>
+</tr>
+<tr>
+<td>password_hash</td>
+<td>VARCHAR(255)</td>
+<td>нет</td>
+<td><strong>пароль</strong> в виде хеша PBKDF2-SHA256 с солью</td>
+</tr>
+<tr>
+<td>name</td>
+<td>VARCHAR(100)</td>
+<td><strong>да</strong></td>
+<td>имя</td>
+</tr>
+<tr>
+<td>role</td>
+<td>VARCHAR(20)</td>
+<td>нет</td>
+<td><code>user</code> / <code>moderator</code></td>
+</tr>
+</tbody>
+</table>
+<h3><code>vibration_isolators</code> — услуги (виброизоляторы)</h3>
+<table>
+<thead>
+<tr>
+<th>Поле</th>
+<th>Тип</th>
+<th>NULL</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>id</td>
+<td>INTEGER, PK</td>
+<td>нет</td>
+<td>системное</td>
+</tr>
+<tr>
+<td>title</td>
+<td>VARCHAR(100)</td>
+<td>нет</td>
+<td>название — шаг «Далее»</td>
+</tr>
+<tr>
+<td>image</td>
+<td>VARCHAR(255)</td>
+<td>нет</td>
+<td>имя файла фото в MinIO (например <code>vibration_isolator_image_3f9a1c2b.png</code>) — шаг «Далее», обязательно</td>
+</tr>
+<tr>
+<td>video</td>
+<td>VARCHAR(255)</td>
+<td>нет</td>
+<td>имя файла видео в MinIO — шаг «Далее», обязательно</td>
+</tr>
+<tr>
+<td>description</td>
+<td>VARCHAR(500)</td>
+<td><strong>да</strong></td>
+<td>краткое описание — шаг «Опубликовать», необязательно</td>
+</tr>
+<tr>
+<td>stiffness</td>
+<td>INTEGER</td>
+<td><strong>да</strong></td>
+<td>жёсткость, Н/мм — шаг «Опубликовать» (у черновика пусто)</td>
+</tr>
+<tr>
+<td>freq</td>
+<td>FLOAT</td>
+<td><strong>да</strong></td>
+<td>собственная частота, Гц — шаг «Опубликовать» (у черновика пусто)</td>
+</tr>
+<tr>
+<td>status</td>
+<td>VARCHAR(20)</td>
+<td>нет</td>
+<td>системное: <code>draft</code> → <code>published</code> → <code>deleted</code></td>
+</tr>
+<tr>
+<td>creator_id</td>
+<td>INTEGER, FK → users.id</td>
+<td>нет</td>
+<td>системное: создатель</td>
+</tr>
+<tr>
+<td>created_at</td>
+<td>TIMESTAMP</td>
+<td>нет</td>
+<td>системное: дата создания (кнопка «Далее»)</td>
+</tr>
+<tr>
+<td>formed_at</td>
+<td>TIMESTAMP</td>
+<td><strong>да</strong></td>
+<td>системное: дата формирования (кнопка «Опубликовать»)</td>
+</tr>
+</tbody>
+</table>
+<h3><code>likes</code> — лайки (многие-ко-многим users ↔ vibration_isolators)</h3>
+<table>
+<thead>
+<tr>
+<th>Поле</th>
+<th>Тип</th>
+<th>NULL</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>id</td>
+<td>INTEGER, PK</td>
+<td>нет</td>
+<td>идентификатор</td>
+</tr>
+<tr>
+<td>user_id</td>
+<td>INTEGER, FK → users.id</td>
+<td>нет</td>
+<td>кто лайкнул</td>
+</tr>
+<tr>
+<td>vibration_isolator_id</td>
+<td>INTEGER, FK → vibration_isolators.id</td>
+<td>нет</td>
+<td>что лайкнули</td>
+</tr>
+</tbody>
+</table>
+<p>Связи: users 1 — 0..<em> vibration_isolators (создатель); users 1 — 0..</em> likes; vibration_isolators 1 — 0..* likes.</p>
+<hr />
+<h2>ЛР-3. REST API — 10 методов</h2>
+<p>Все адреса начинаются с <code>/api</code>. Ответы — JSON. Ошибки: 400 (валидация / нельзя сменить статус),
+403 (чужая услуга), 404 (нет записи или она удалена).</p>
+<h3>Домен услуг — <code>/api/vibration_isolators</code></h3>
+<table>
+<thead>
+<tr>
+<th>№</th>
+<th>Метод</th>
+<th>URL</th>
+<th>Что делает</th>
+<th>Ответ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators?search=&amp;min_stiffness=&amp;max_stiffness=</code></td>
+<td>список <strong>опубликованных</strong> с фильтрацией; признак <code>is_mine</code> 0/1 — создатель = текущий пользователь</td>
+<td>200, массив</td>
+</tr>
+<tr>
+<td>2</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators/feed</code></td>
+<td>лента: без параметров — первая опубликованная карточка (точка входа в ленту), <code>?id=N&amp;next=true</code> — следующая после N; признаки <code>is_liked</code> 0/1 (я лайкнул) и <code>is_mine</code> 0/1 (моя карточка)</td>
+<td>200</td>
+</tr>
+<tr>
+<td></td>
+<td>GET</td>
+<td><code>/api/vibration_isolators/feed?id=1&amp;next=true</code></td>
+<td>лента по id: следующая карточка после id (после последней — снова первая)</td>
+<td>200</td>
+</tr>
+<tr>
+<td>3</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators/draft</code></td>
+<td>черновик текущего пользователя (не более 1), <strong>id не указывается</strong></td>
+<td>200 / 404</td>
+</tr>
+<tr>
+<td>4</td>
+<td>POST</td>
+<td><code>/api/vibration_isolators</code></td>
+<td>добавление, шаг <strong>«Далее»</strong>: ровно 3 обязательных поля form-data — <code>title</code> + <strong>файлы</strong> <code>image</code>, <code>video</code> → MinIO, в БД — имена файлов (латиница). Создаётся черновик (<code>created_at</code>). Если черновик уже есть — 409</td>
+<td>201 / 409</td>
+</tr>
+<tr>
+<td>5</td>
+<td>PUT</td>
+<td><code>/api/vibration_isolators/{id}/publish</code></td>
+<td>публикация, шаг <strong>«Опубликовать»</strong>: JSON <code>{"description", "stiffness", "freq"}</code>, <code>draft</code> → <code>published</code>, <code>formed_at</code> = сейчас. Только своя услуга, только из черновика</td>
+<td>200 / 400 / 403</td>
+</tr>
+<tr>
+<td>6</td>
+<td>DELETE</td>
+<td><code>/api/vibration_isolators/{id}</code></td>
+<td>удаление — только soft delete (<code>status = deleted</code>). Только своя услуга</td>
+<td>204 / 403 / 404</td>
+</tr>
+<tr>
+<td>7</td>
+<td>POST</td>
+<td><code>/api/vibration_isolators/{id}/like</code></td>
+<td>лайк от текущего пользователя: тело <code>{"like": 1}</code> ставит, <code>{"like": 0}</code> отменяет</td>
+<td>200</td>
+</tr>
+</tbody>
+</table>
+<h3>Домен пользователя — <code>/api/vibration_isolator_users</code></h3>
+<table>
+<thead>
+<tr>
+<th>№</th>
+<th>Метод</th>
+<th>URL</th>
+<th>Что делает</th>
+<th>Ответ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/register</code></td>
+<td>регистрация: <code>{"email", "password", "name"}</code>, роль <code>user</code>, пароль хранится хешем</td>
+<td>201 / 409</td>
+</tr>
+<tr>
+<td>9</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/login</code></td>
+<td>аутентификация (в ЛР-3 — заглушка по заданию; реализована в ЛР-4: кука сессии)</td>
+<td>200 / 401</td>
+</tr>
+<tr>
+<td>10</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/logout</code></td>
+<td>деавторизация (заглушка ЛР-3; в ЛР-4 удаляет сессию)</td>
+<td>200</td>
+</tr>
+</tbody>
+</table>
+<h3>Примеры ответов</h3>
+<pre><code class="language-json">// 1. GET /api/vibration_isolators?search=Пружин
+[{&quot;id&quot;: 1, &quot;title&quot;: &quot;Пружинный АР-120&quot;, &quot;stiffness&quot;: 45, &quot;freq&quot;: 4.2, &quot;description&quot;: &quot;...&quot;,
+  &quot;image_url&quot;: &quot;http://localhost:9000/media/vibro1.png&quot;, &quot;video_url&quot;: &quot;http://localhost:9000/media/vibro1.mp4&quot;,
+  &quot;is_mine&quot;: 1}]
+
+// 2. GET /api/vibration_isolators/feed
+{&quot;id&quot;: 1, &quot;title&quot;: &quot;Пружинный АР-120&quot;, &quot;stiffness&quot;: 45, &quot;freq&quot;: 4.2, &quot;description&quot;: &quot;...&quot;,
+ &quot;image_url&quot;: &quot;...&quot;, &quot;video_url&quot;: &quot;...&quot;, &quot;likes&quot;: 0, &quot;is_liked&quot;: 0}
+
+// 4. POST /api/vibration_isolators  (form-data: title, image, video)  — и 3. GET /draft
+{&quot;id&quot;: 6, &quot;title&quot;: &quot;Пружинный ТЕСТ-60&quot;, &quot;stiffness&quot;: null, &quot;freq&quot;: null, &quot;description&quot;: null,
+ &quot;image_url&quot;: &quot;http://localhost:9000/media/vibration_isolator_image_3f9a1c2b.png&quot;,
+ &quot;video_url&quot;: &quot;http://localhost:9000/media/vibration_isolator_video_8d01e5aa.mp4&quot;,
+ &quot;status&quot;: &quot;draft&quot;, &quot;created_at&quot;: &quot;2026-11-02T14:05:11&quot;, &quot;formed_at&quot;: null}
+
+// 5. PUT /api/vibration_isolators/6/publish   {&quot;description&quot;: &quot;...&quot;, &quot;stiffness&quot;: 60, &quot;freq&quot;: 4.8}
+{&quot;id&quot;: 6, &quot;title&quot;: &quot;Пружинный ТЕСТ-60&quot;, &quot;stiffness&quot;: 60, &quot;freq&quot;: 4.8, &quot;description&quot;: &quot;...&quot;,
+ &quot;image_url&quot;: &quot;...&quot;, &quot;video_url&quot;: &quot;...&quot;, &quot;status&quot;: &quot;published&quot;,
+ &quot;created_at&quot;: &quot;2026-11-02T14:05:11&quot;, &quot;formed_at&quot;: &quot;2026-11-02T14:07:40&quot;}
+
+// 7. POST /api/vibration_isolators/1/like   {&quot;like&quot;: 1}
+{&quot;vibration_isolator_id&quot;: 1, &quot;is_liked&quot;: 1, &quot;likes&quot;: 1}
+</code></pre>
+<h3>Бизнес-правила статусов</h3>
+<pre><code>draft (черновик) ──PUT /publish──▶ published (опубликован) ──DELETE──▶ deleted (удалён)
+        └──────────────────────────────DELETE──────────────────────────────▶ deleted
+</code></pre>
+<ul>
+<li>Статусы нельзя менять с любого на любой: у создателя <strong>два разных метода</strong> — публикация и удаление.</li>
+<li>Вернуть в черновик нельзя. Повторная публикация → 400.</li>
+<li>Записи <code>deleted</code> на клиент не передаются (404). В списке и ленте — только <code>published</code>.</li>
+<li>Добавление в два шага, как на странице «Добавить»: «Далее» (название, фото, видео) создаёт черновик,
+  «Опубликовать» (описание, жёсткость, частота) публикует его. Черновик у пользователя только один.</li>
+<li>Системные поля (<code>id</code>, <code>status</code>, <code>creator_id</code>, <code>created_at</code>, <code>formed_at</code>) с клиента не принимаются: в DTO их нет,
+  лишние поля → 400. Они вычисляются на бэкенде.</li>
+</ul>
+<h3>Функция-singleton текущего пользователя</h3>
+<p><code>core/vibration_isolator_current_user.py</code> — пользователь-создатель зафиксирован <strong>константой</strong>
+<code>VIBRATION_ISOLATOR_CURRENT_USER_ID = 1</code>. Класс <code>VibrationIsolatorCurrentUser</code> создаёт объект один раз
+(<code>__new__</code>), функция <code>get_vibration_isolator_current_user()</code> всегда возвращает его же.
+В ЛР-3 все методы домена услуг получали пользователя только так:
+<code>user: VibrationIsolatorCurrentUser = Depends(get_vibration_isolator_current_user)</code>.
+<strong>В ЛР-4 REST API берёт пользователя из сессии</strong> (см. ниже); singleton остался только для HTML-страниц ЛР-2.</p>
+<h3>Модели и сериализаторы</h3>
+<ul>
+<li><strong>Модели</strong> (<code>models/</code>, SQLAlchemy ORM): <code>VibrationIsolator</code>, <code>User</code>, <code>Like</code> — классы-таблицы.
+  У <code>VibrationIsolator</code> вычисляемые свойства <code>image_url</code>, <code>video_url</code>: имя файла из БД → полный адрес MinIO.</li>
+<li><strong>Сериализаторы</strong> (<code>modules/vibration_isolator/dto/</code>, Pydantic):</li>
+<li>входные: <code>VibrationIsolatorCreateDto</code> (шаг «Далее»: название), <code>VibrationIsolatorPublishDto</code>
+    (шаг «Опубликовать»: описание, жёсткость, частота), <code>VibrationIsolatorFiltersDto</code>,
+    <code>VibrationIsolatorLikeDto</code> (<code>like: 0 | 1</code>);</li>
+<li>выходные: <code>VibrationIsolatorListItemDto</code> (+<code>is_mine</code>), <code>VibrationIsolatorFeedItemDto</code> (+<code>likes</code>, <code>is_liked</code>),
+    <code>VibrationIsolatorDraftDto</code> (+<code>status</code>, <code>created_at</code>, <code>formed_at</code>), <code>VibrationIsolatorLikeResultDto</code>.
+  <code>from_attributes=True</code> — DTO собирается прямо из объекта модели.</li>
+</ul>
+<h3>Слои (как в NestJS)</h3>
+<p><code>controllers/</code> (маршруты) → <code>services/</code> (бизнес-логика, MinIO) → <code>repositories/</code> (ORM-запросы) → <code>models/</code>.</p>
+<p>Postman: импорт <code>postman/vibration_isolator_lr3.postman_collection.json</code> (10 запросов по порядку).
+SELECT-запросы для проверки данных: <code>sql/lr3_checks.sql</code>.</p>
+<hr />
+<h2>ЛР-2. HTML-страницы</h2>
+<table>
+<thead>
+<tr>
+<th>Адрес</th>
+<th>Страница</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/</code></td>
+<td>Плитка (поиск)</td>
+</tr>
+<tr>
+<td><code>/filter</code></td>
+<td>фильтр по жёсткости</td>
+</tr>
+<tr>
+<td><code>/feed</code>, <code>/vibration_isolator/{id}</code></td>
+<td>Лента (кнопка «Далее»)</td>
+</tr>
+<tr>
+<td><code>/add</code></td>
+<td>Добавить, 2 шага: (1) название, фото, видео → «Далее» (черновик); (2) описание, жёсткость, частота → «Опубликовать»</td>
+</tr>
+<tr>
+<td><code>/profile</code></td>
+<td>Профиль / вход (ЛР-4)</td>
+</tr>
+</tbody>
+</table>
+<p>Страница «Добавить» использует ту же бизнес-логику, что и API (черновик → публикация, файлы в MinIO).</p>
+<hr />
+<h2>Структура проекта</h2>
+<pre><code class="language-text">vibration_isolator/
+├── alembic/versions/            — миграции 0001 (таблицы), 0002 (поля пользователя, заявки), 0003 (статусы, создатель, файлы), 0004 (2 шага добавления, даты), 0005 (удаление таблицы заявок), 0006 (фото и видео обязательны)
+├── api/                         — HTML-страницы (ЛР-2, ЛР-4)
+├── core/
+│   ├── config.py                — настройки из .env
+│   ├── vibration_isolator_current_user.py — функция-singleton текущего пользователя (ЛР-3)
+│   └── vibration_isolator_security.py     — хеширование паролей
+├── db/                          — подключение к БД
+├── models/                      — ORM-модели: vibration_isolator, user, like
+├── modules/
+│   ├── vibration_isolator/      — домен услуг: controllers, services, repositories, dto
+│   ├── vibration_isolator_auth/ — домен пользователя: register / login / logout, guard сессии
+│   └── vibration_isolator_session/, vibration_isolator_user/ — ЛР-4 (Redis-сессии, таблица users)
+├── templates/, static/          — шаблоны и стили
+├── postman/                     — коллекции Postman ЛР-3 и ЛР-4
+├── sql/                         — seed.sql, lr3_checks.sql
+├── er/                          — ER-диаграмма (StarUML .mdj + PDF A4)
+├── uml/                         — диаграмма классов (PDF A4)
+└── docker-compose.yml, .env, requirements.txt, main.py
+</code></pre>
+<hr />
+<h1>ЛР-4. Авторизация (сессии + куки) и Swagger</h1>
+<p>Авторизация через <strong>сессии в Redis и куку</strong> (для FastAPI, как для NestJS в задании).
+Создатель услуги (<code>creator_id</code>) при «Далее» <strong>подставляется из сессии автоматически</strong>.
+Swagger: <code>http://127.0.0.1:8001/docs</code> — у каждого метода есть описание и коды ответов.</p>
+<h2>Как работает сессия</h2>
+<ol>
+<li><code>POST /api/vibration_isolator_users/login</code> — сервер проверяет email и пароль (хеш PBKDF2 из БД).</li>
+<li>Генерирует случайный <code>sessionId</code> и пишет в Redis:
+   <code>vibration_isolator_session:&lt;sessionId&gt; → {"user_id": 1, "email": "moderator@vibration.ru", "name": "Модератор"}</code>, TTL 1 час.</li>
+<li>Отвечает заголовком <code>Set-Cookie: vibration_isolator_session_id=&lt;sessionId&gt;; HttpOnly; SameSite=lax; Max-Age=3600</code>.</li>
+<li>Браузер сам отправляет куку в каждом запросе (в Postman — заголовок <code>Cookie</code>); guard находит сессию в Redis → пользователь.</li>
+<li><code>logout</code> удаляет запись из Redis — кука сразу перестаёт работать (401).</li>
+</ol>
+<h2>Доступ к методам</h2>
+<table>
+<thead>
+<tr>
+<th>№</th>
+<th>Метод</th>
+<th>Адрес</th>
+<th>Гость (без куки)</th>
+<th>Создатель (с кукой)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators</code></td>
+<td>✔ (<code>is_mine</code> = 0)</td>
+<td>✔ (<code>is_mine</code> 0/1)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators/feed</code></td>
+<td>✔ (<code>is_liked</code>, <code>is_mine</code> = 0)</td>
+<td>✔ (<code>is_liked</code>, <code>is_mine</code> 0/1)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>GET</td>
+<td><code>/api/vibration_isolators/draft</code></td>
+<td>401</td>
+<td>✔ 🔒</td>
+</tr>
+<tr>
+<td>4</td>
+<td>POST</td>
+<td><code>/api/vibration_isolators</code></td>
+<td>401</td>
+<td>✔ 🔒 <code>creator_id</code> из сессии</td>
+</tr>
+<tr>
+<td>5</td>
+<td>PUT</td>
+<td><code>/api/vibration_isolators/{id}/publish</code></td>
+<td>401</td>
+<td>✔ 🔒 (чужая → 403)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>DELETE</td>
+<td><code>/api/vibration_isolators/{id}</code></td>
+<td>401</td>
+<td>✔ 🔒 (чужая → 403)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>POST</td>
+<td><code>/api/vibration_isolators/{id}/like</code></td>
+<td>401</td>
+<td>✔ 🔒</td>
+</tr>
+<tr>
+<td>8</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/register</code></td>
+<td>✔</td>
+<td>✔</td>
+</tr>
+<tr>
+<td>9</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/login</code></td>
+<td>✔ ставит куку</td>
+<td>✔</td>
+</tr>
+<tr>
+<td>10</td>
+<td>POST</td>
+<td><code>/api/vibration_isolator_users/logout</code></td>
+<td>—</td>
+<td>✔ 🔒</td>
+</tr>
+<tr>
+<td></td>
+<td>GET</td>
+<td><code>/api/vibration_isolator_users/me</code></td>
+<td>401</td>
+<td>✔ 🔒</td>
+</tr>
+</tbody>
+</table>
+<p>В Swagger без авторизации доступно только чтение (методы без замка), с авторизацией — методы создателя (🔒).</p>
+<h2>Соответствие NestJS → FastAPI</h2>
+<table>
+<thead>
+<tr>
+<th>NestJS (методичка)</th>
+<th>FastAPI (этот проект)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SessionService</code> (ioredis)</td>
+<td><code>modules/vibration_isolator_session/vibration_isolator_session_service.py</code> (redis-py)</td>
+</tr>
+<tr>
+<td><code>UserService</code></td>
+<td><code>modules/vibration_isolator_user/vibration_isolator_user_service.py</code></td>
+</tr>
+<tr>
+<td><code>AuthService</code></td>
+<td><code>modules/vibration_isolator_auth/vibration_isolator_auth_service.py</code></td>
+</tr>
+<tr>
+<td><code>AuthController</code> + <code>res.cookie(...)</code></td>
+<td><code>modules/vibration_isolator_auth/vibration_isolator_auth_controller.py</code> (<code>response.set_cookie</code>)</td>
+</tr>
+<tr>
+<td><code>SessionGuard</code> + <code>@UseGuards</code></td>
+<td><code>modules/vibration_isolator_auth/vibration_isolator_session_guard.py</code> (<code>Depends</code>)</td>
+</tr>
+<tr>
+<td><code>@ApiOperation</code>, <code>@ApiResponse</code></td>
+<td><code>summary=</code>, <code>description=</code>, <code>responses=</code> у маршрутов</td>
+</tr>
+<tr>
+<td>Swagger <code>.addCookieAuth('sessionId')</code></td>
+<td><code>APIKeyCookie</code> → замок 🔒 у методов создателя</td>
+</tr>
+<tr>
+<td><code>cookie-parser</code></td>
+<td>встроено: <code>request.cookies</code></td>
+</tr>
+</tbody>
+</table>
+<h2>Учётная запись</h2>
+<p><strong>moderator@vibration.ru / 123</strong> (id = 1, создатель 5 исходных виброизоляторов). Новые — через <code>register</code>.</p>
+<h2>Запуск</h2>
+<pre><code class="language-bash">docker-compose up -d              # PostgreSQL + Adminer + Redis (порт 56379)
+alembic upgrade head              # до 0005
+python main.py                    # Swagger: http://127.0.0.1:8001/docs
+docker exec -it vibration_isolator_redis redis-cli   # KEYS vibration_isolator_session:*  → GET &lt;ключ&gt;
+</code></pre>
+<p>Postman: импорт <code>postman/vibration_isolator_lr4.postman_collection.json</code>, значение куки из браузера
+(DevTools → Application → Cookies) вставить в переменную коллекции <code>vibration_isolator_session_id</code>.</p>
+<p>Диаграммы: <code>uml/vibration_isolator_lr4.mdj</code> (StarUML: диаграмма классов + sequence-диаграмма, у сообщений
+<code>signature</code> = методы доменов из диаграммы классов), PDF/PNG рядом.</p></body></html>

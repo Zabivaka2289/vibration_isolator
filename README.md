@@ -5,7 +5,23 @@ FastAPI + PostgreSQL (SQLAlchemy, Alembic) + MinIO (фото/видео) + Redis
 
 - ЛР-2 — HTML-сайт: Плитка, Лента, Добавить (`/`, `/feed`, `/add`)
 - **ЛР-3 — REST API: 10 методов** (`/api/...`), описаны ниже
-- ЛР-4 — сессии и куки (`/login`, `/profile`, `/api/vibration_isolator_users/...`)
+- **ЛР-4 — авторизация: сессии в Redis + куки, Swagger** (`/docs`), описано в конце
+
+## Тема
+**Виброизоляция оборудования** — каталог виброизоляторов. Услуга = виброизолятор (`vibration_isolator`).
+- Поля по теме: **жёсткость** `stiffness`, Н/мм и **собственная частота** `freq`, Гц.
+- Фильтрация (плитка, `GET /api/vibration_isolators`): по **жёсткости** от и до (`min_stiffness`, `max_stiffness`).
+- Стек: FastAPI. Все имена в коде, файлах и адресах — с приставкой `vibration_isolator`.
+
+### Цвета (static/css/vibration_isolator_style.css)
+| Элемент | Цвет |
+|---|---|
+| Фон | `#0D0D0D` (`--bg`), вокруг «телефона» `#2B2B2B` |
+| Текст | `#FFFFFF` (`--text`), второстепенный `#AAAAAA` (`--muted`) |
+| Кнопка | `#FFD700` (`--accent`, жёлтый) с текстом `#0D0D0D` |
+| Карточка | `#1A1A1A` (`--card`), рамка `#2A2A2A` (`--line`) |
+| Шапка (хедер) и нижняя панель навигации | `#1A1A1A` (`--card`), заголовок и активный пункт `#FFD700`, неактивный пункт `#777777` |
+| Лайк | `#FF4757` (`--like`) |
 
 ## Запуск
 
@@ -14,7 +30,7 @@ docker-compose up -d                  # PostgreSQL (порт 55432) + Adminer (8
 python -m venv venv
 venv\Scripts\activate                 # Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
-alembic upgrade head                  # миграции 0001 → 0002 → 0003
+alembic upgrade head                  # миграции 0001 → … → 0006
 # чистая база: Adminer http://localhost:8081 → «SQL-команда» → sql/seed.sql
 python main.py                        # http://127.0.0.1:8001 , Swagger: /docs
 ```
@@ -39,14 +55,16 @@ MinIO должен быть запущен: API `http://localhost:9000`, кон�
 | Поле | Тип | NULL | Описание |
 |---|---|---|---|
 | id | INTEGER, PK | нет | системное |
-| title | VARCHAR(100) | нет | название — заполняет пользователь |
-| stiffness | INTEGER | нет | жёсткость, Н/мм — заполняет пользователь |
-| freq | FLOAT | нет | собственная частота, Гц — заполняет пользователь |
-| description | VARCHAR(500) | **да** | описание — необязательно |
-| image | VARCHAR(255) | **да** | имя файла фото в MinIO (например `vibration_isolator_image_3f9a1c2b.png`) |
-| video | VARCHAR(255) | **да** | имя файла видео в MinIO |
+| title | VARCHAR(100) | нет | название — шаг «Далее» |
+| image | VARCHAR(255) | нет | имя файла фото в MinIO (например `vibration_isolator_image_3f9a1c2b.png`) — шаг «Далее», обязательно |
+| video | VARCHAR(255) | нет | имя файла видео в MinIO — шаг «Далее», обязательно |
+| description | VARCHAR(500) | **да** | краткое описание — шаг «Опубликовать», необязательно |
+| stiffness | INTEGER | **да** | жёсткость, Н/мм — шаг «Опубликовать» (у черновика пусто) |
+| freq | FLOAT | **да** | собственная частота, Гц — шаг «Опубликовать» (у черновика пусто) |
 | status | VARCHAR(20) | нет | системное: `draft` → `published` → `deleted` |
 | creator_id | INTEGER, FK → users.id | нет | системное: создатель |
+| created_at | TIMESTAMP | нет | системное: дата создания (кнопка «Далее») |
+| formed_at | TIMESTAMP | **да** | системное: дата формирования (кнопка «Опубликовать») |
 
 ### `likes` — лайки (многие-ко-многим users ↔ vibration_isolators)
 | Поле | Тип | NULL | Описание |
@@ -55,9 +73,27 @@ MinIO должен быть запущен: API `http://localhost:9000`, кон�
 | user_id | INTEGER, FK → users.id | нет | кто лайкнул |
 | vibration_isolator_id | INTEGER, FK → vibration_isolators.id | нет | что лайкнули |
 
-Связи: users 1 — 0..* vibration_isolators (создатель); users 1 — 0..* likes; vibration_isolators 1 — 0..* likes.
+### `vibration_isolator_attributes` — атрибуты (дополнительные поля услуги)
+| Поле | Тип | NULL | Описание |
+|---|---|---|---|
+| id | INTEGER, PK | нет | идентификатор |
+| name | VARCHAR(100), UNIQUE | нет | наименование атрибута («Максимальная нагрузка», «Материал», …) |
+| unit | VARCHAR(20) | **да** | единица измерения (кг, мм, °C, %) |
 
-(ЛР-4 дополнительно: таблица `vibration_isolator_requests` — заявки пользователей, см. раздел ЛР-4.)
+### `vibration_isolator_attribute_values` — значения атрибутов (вертикальная таблица, многие-ко-многим attributes ↔ vibration_isolators)
+| Поле | Тип | NULL | Описание |
+|---|---|---|---|
+| id | INTEGER, PK | нет | идентификатор |
+| vibration_isolator_id | INTEGER, FK → vibration_isolators.id | нет | услуга |
+| attribute_id | INTEGER, FK → vibration_isolator_attributes.id | нет | атрибут |
+| value | VARCHAR(255) | нет | значение атрибута у этой услуги |
+
+Пара (vibration_isolator_id, attribute_id) уникальна. Список наименований атрибутов и их значений выводится
+на странице «Подробнее» (`/vibration_isolator/{id}`) и в ответе ленты `GET /api/vibration_isolators/feed` (поле `attributes`).
+
+Связи: users 1 — 0..* vibration_isolators (создатель); users 1 — 0..* likes; vibration_isolators 1 — 0..* likes;
+vibration_isolators 1 — 0..* vibration_isolator_attribute_values; vibration_isolator_attributes 1 — 0..* vibration_isolator_attribute_values.
+
 
 ---
 
@@ -70,12 +106,12 @@ MinIO должен быть запущен: API `http://localhost:9000`, кон�
 
 | № | Метод | URL | Что делает | Ответ |
 |---|---|---|---|---|
-| 1 | GET | `/api/vibration_isolators?search=&min_stiffness=&max_stiffness=&min_freq=&max_freq=` | список **опубликованных** с фильтрацией; признак `is_mine` 0/1 — создатель = текущий пользователь | 200, массив |
-| 2 | GET | `/api/vibration_isolators/feed` | лента: первая опубликованная карточка; признак `is_liked` 0/1 — текущий пользователь лайкнул | 200 |
+| 1 | GET | `/api/vibration_isolators?search=&min_stiffness=&max_stiffness=` | список **опубликованных** с фильтрацией; признак `is_mine` 0/1 — создатель = текущий пользователь | 200, массив |
+| 2 | GET | `/api/vibration_isolators/feed` | лента: без параметров — первая опубликованная карточка (точка входа в ленту), `?id=N&next=true` — следующая после N; признаки `is_liked` 0/1 (я лайкнул) и `is_mine` 0/1 (моя карточка) | 200 |
 |   | GET | `/api/vibration_isolators/feed?id=1&next=true` | лента по id: следующая карточка после id (после последней — снова первая) | 200 |
 | 3 | GET | `/api/vibration_isolators/draft` | черновик текущего пользователя (не более 1), **id не указывается** | 200 / 404 |
-| 4 | POST | `/api/vibration_isolators` | добавление: form-data `title`, `stiffness`, `freq`, `description` + **файлы** `image`, `video` → MinIO, в БД — имена файлов (латиница). Создаётся черновик; если черновик уже есть — он обновляется | 201 |
-| 5 | PUT | `/api/vibration_isolators/{id}/publish` | публикация: `draft` → `published`. Только своя услуга, только из черновика | 200 / 400 / 403 |
+| 4 | POST | `/api/vibration_isolators` | добавление, шаг **«Далее»**: ровно 3 обязательных поля form-data — `title` + **файлы** `image`, `video` → MinIO, в БД — имена файлов (латиница). Создаётся черновик (`created_at`). Если черновик уже есть — 409 | 201 / 409 |
+| 5 | PUT | `/api/vibration_isolators/{id}/publish` | публикация, шаг **«Опубликовать»**: JSON `{"description", "stiffness", "freq"}`, `draft` → `published`, `formed_at` = сейчас. Только своя услуга, только из черновика | 200 / 400 / 403 |
 | 6 | DELETE | `/api/vibration_isolators/{id}` | удаление — только soft delete (`status = deleted`). Только своя услуга | 204 / 403 / 404 |
 | 7 | POST | `/api/vibration_isolators/{id}/like` | лайк от текущего пользователя: тело `{"like": 1}` ставит, `{"like": 0}` отменяет | 200 |
 
@@ -96,12 +132,18 @@ MinIO должен быть запущен: API `http://localhost:9000`, кон�
 
 // 2. GET /api/vibration_isolators/feed
 {"id": 1, "title": "Пружинный АР-120", "stiffness": 45, "freq": 4.2, "description": "...",
- "image_url": "...", "video_url": "...", "likes": 0, "is_liked": 0}
+ "image_url": "...", "video_url": "...", "likes": 0, "is_liked": 0, "is_mine": 1}
 
-// 4. POST /api/vibration_isolators  (и 3. GET /draft, 5. PUT /publish)
-{"id": 6, "title": "Пружинный ТЕСТ-60", "stiffness": 60, "freq": 4.8, "description": "...",
+// 4. POST /api/vibration_isolators  (form-data: title, image, video)  — и 3. GET /draft
+{"id": 6, "title": "Пружинный ТЕСТ-60", "stiffness": null, "freq": null, "description": null,
  "image_url": "http://localhost:9000/media/vibration_isolator_image_3f9a1c2b.png",
- "video_url": "http://localhost:9000/media/vibration_isolator_video_8d01e5aa.mp4", "status": "draft"}
+ "video_url": "http://localhost:9000/media/vibration_isolator_video_8d01e5aa.mp4",
+ "status": "draft", "created_at": "2026-11-02T14:05:11", "formed_at": null}
+
+// 5. PUT /api/vibration_isolators/6/publish   {"description": "...", "stiffness": 60, "freq": 4.8}
+{"id": 6, "title": "Пружинный ТЕСТ-60", "stiffness": 60, "freq": 4.8, "description": "...",
+ "image_url": "...", "video_url": "...", "status": "published",
+ "created_at": "2026-11-02T14:05:11", "formed_at": "2026-11-02T14:07:40"}
 
 // 7. POST /api/vibration_isolators/1/like   {"like": 1}
 {"vibration_isolator_id": 1, "is_liked": 1, "likes": 1}
@@ -115,24 +157,28 @@ draft (черновик) ──PUT /publish──▶ published (опублико
 - Статусы нельзя менять с любого на любой: у создателя **два разных метода** — публикация и удаление.
 - Вернуть в черновик нельзя. Повторная публикация → 400.
 - Записи `deleted` на клиент не передаются (404). В списке и ленте — только `published`.
-- Системные поля (`id`, `status`, `creator_id`) с клиента не принимаются: в DTO их нет,
+- Добавление в два шага, как на странице «Добавить»: «Далее» (название, фото, видео) создаёт черновик,
+  «Опубликовать» (описание, жёсткость, частота) публикует его. Черновик у пользователя только один.
+- Системные поля (`id`, `status`, `creator_id`, `created_at`, `formed_at`) с клиента не принимаются: в DTO их нет,
   лишние поля → 400. Они вычисляются на бэкенде.
 
 ### Функция-singleton текущего пользователя
 `core/vibration_isolator_current_user.py` — пользователь-создатель зафиксирован **константой**
 `VIBRATION_ISOLATOR_CURRENT_USER_ID = 1`. Класс `VibrationIsolatorCurrentUser` создаёт объект один раз
 (`__new__`), функция `get_vibration_isolator_current_user()` всегда возвращает его же.
-Все методы домена услуг получают пользователя только так:
+В ЛР-3 все методы домена услуг получали пользователя только так:
 `user: VibrationIsolatorCurrentUser = Depends(get_vibration_isolator_current_user)`.
+**В ЛР-4 REST API берёт пользователя из сессии** (см. ниже); singleton остался только для HTML-страниц ЛР-2.
 
 ### Модели и сериализаторы
 - **Модели** (`models/`, SQLAlchemy ORM): `VibrationIsolator`, `User`, `Like` — классы-таблицы.
   У `VibrationIsolator` вычисляемые свойства `image_url`, `video_url`: имя файла из БД → полный адрес MinIO.
 - **Сериализаторы** (`modules/vibration_isolator/dto/`, Pydantic):
-  - входные: `VibrationIsolatorCreateDto` (поля «Далее» + проверки), `VibrationIsolatorFiltersDto`,
+  - входные: `VibrationIsolatorCreateDto` (шаг «Далее»: название), `VibrationIsolatorPublishDto`
+    (шаг «Опубликовать»: описание, жёсткость, частота), `VibrationIsolatorFiltersDto`,
     `VibrationIsolatorLikeDto` (`like: 0 | 1`);
   - выходные: `VibrationIsolatorListItemDto` (+`is_mine`), `VibrationIsolatorFeedItemDto` (+`likes`, `is_liked`),
-    `VibrationIsolatorDraftDto` (+`status`), `VibrationIsolatorLikeResultDto`.
+    `VibrationIsolatorDraftDto` (+`status`, `created_at`, `formed_at`), `VibrationIsolatorLikeResultDto`.
   `from_attributes=True` — DTO собирается прямо из объекта модели.
 
 ### Слои (как в NestJS)
@@ -149,7 +195,7 @@ SELECT-запросы для проверки данных: `sql/lr3_checks.sql`
 | `/` | Плитка (поиск) |
 | `/filter` | фильтр по жёсткости |
 | `/feed`, `/vibration_isolator/{id}` | Лента (кнопка «Далее») |
-| `/add` | Добавить: фото, видео → «Далее»: название, жёсткость, частота, описание |
+| `/add` | Добавить, 2 шага: (1) название, фото, видео → «Далее» (черновик); (2) описание, жёсткость, частота → «Опубликовать» |
 | `/profile` | Профиль / вход (ЛР-4) |
 
 Страница «Добавить» использует ту же бизнес-логику, что и API (черновик → публикация, файлы в MinIO).
@@ -159,18 +205,18 @@ SELECT-запросы для проверки данных: `sql/lr3_checks.sql`
 ## Структура проекта
 ```text
 vibration_isolator/
-├── alembic/versions/            — миграции 0001 (таблицы), 0002 (поля пользователя, заявки), 0003 (статусы, создатель, файлы)
+├── alembic/versions/            — миграции 0001 (таблицы), 0002 (поля пользователя, заявки), 0003 (статусы, создатель, файлы), 0004 (2 шага добавления, даты), 0005 (удаление таблицы заявок), 0006 (фото и видео обязательны)
 ├── api/                         — HTML-страницы (ЛР-2, ЛР-4)
 ├── core/
 │   ├── config.py                — настройки из .env
 │   ├── vibration_isolator_current_user.py — функция-singleton текущего пользователя (ЛР-3)
 │   └── vibration_isolator_security.py     — хеширование паролей
 ├── db/                          — подключение к БД
-├── models/                      — ORM-модели: vibration_isolator, user, like, vibration_isolator_request
+├── models/                      — ORM-модели: vibration_isolator, user, like
 ├── modules/
 │   ├── vibration_isolator/      — домен услуг: controllers, services, repositories, dto
 │   ├── vibration_isolator_auth/ — домен пользователя: register / login / logout, guard сессии
-│   └── vibration_isolator_session/, vibration_isolator_user/, vibration_isolator_request/ — ЛР-4
+│   └── vibration_isolator_session/, vibration_isolator_user/ — ЛР-4 (Redis-сессии, таблица users)
 ├── templates/, static/          — шаблоны и стили
 ├── postman/                     — коллекции Postman ЛР-3 и ЛР-4
 ├── sql/                         — seed.sql, lr3_checks.sql
@@ -181,57 +227,63 @@ vibration_isolator/
 
 ---
 
-# ЛР-4. Сессии и куки (FastAPI вместо NestJS)
+# ЛР-4. Авторизация (сессии + куки) и Swagger
 
-Регистрация и вход через **куку сессии**, сессии хранятся в **Redis**, ролевая модель **user / moderator**,
-заявки автоматически привязываются к автору из сессии. HTML-демо — Jinja2 (вместо Handlebars), API — в Swagger `/docs`.
+Авторизация через **сессии в Redis и куку** (для FastAPI, как для NestJS в задании).
+Создатель услуги (`creator_id`) при «Далее» **подставляется из сессии автоматически**.
+Swagger: `http://127.0.0.1:8001/docs` — у каждого метода есть описание и коды ответов.
 
 ## Как работает сессия
 1. `POST /api/vibration_isolator_users/login` — сервер проверяет email и пароль (хеш PBKDF2 из БД).
-2. Генерирует случайный `sessionId` и пишет в Redis: `vibration_isolator_session:<sessionId> → <userId>`, TTL 1 час.
+2. Генерирует случайный `sessionId` и пишет в Redis:
+   `vibration_isolator_session:<sessionId> → {"user_id": 1, "email": "moderator@vibration.ru", "name": "Модератор"}`, TTL 1 час.
 3. Отвечает заголовком `Set-Cookie: vibration_isolator_session_id=<sessionId>; HttpOnly; SameSite=lax; Max-Age=3600`.
-4. Браузер / Postman сам отправляет куку в каждом запросе; «guard» находит сессию в Redis → пользователь.
+4. Браузер сам отправляет куку в каждом запросе (в Postman — заголовок `Cookie`); guard находит сессию в Redis → пользователь.
 5. `logout` удаляет запись из Redis — кука сразу перестаёт работать (401).
+
+## Доступ к методам
+
+| № | Метод | Адрес | Гость (без куки) | Создатель (с кукой) |
+|---|---|---|---|---|
+| 1 | GET | `/api/vibration_isolators` | ✔ (`is_mine` = 0) | ✔ (`is_mine` 0/1) |
+| 2 | GET | `/api/vibration_isolators/feed` | ✔ (`is_liked`, `is_mine` = 0) | ✔ (`is_liked`, `is_mine` 0/1) |
+| 3 | GET | `/api/vibration_isolators/draft` | 401 | ✔ 🔒 |
+| 4 | POST | `/api/vibration_isolators` | 401 | ✔ 🔒 `creator_id` из сессии |
+| 5 | PUT | `/api/vibration_isolators/{id}/publish` | 401 | ✔ 🔒 (чужая → 403) |
+| 6 | DELETE | `/api/vibration_isolators/{id}` | 401 | ✔ 🔒 (чужая → 403) |
+| 7 | POST | `/api/vibration_isolators/{id}/like` | 401 | ✔ 🔒 |
+| 8 | POST | `/api/vibration_isolator_users/register` | ✔ | ✔ |
+| 9 | POST | `/api/vibration_isolator_users/login` | ✔ ставит куку | ✔ |
+| 10 | POST | `/api/vibration_isolator_users/logout` | — | ✔ 🔒 |
+| | GET | `/api/vibration_isolator_users/me` | 401 | ✔ 🔒 |
+
+В Swagger без авторизации доступно только чтение (методы без замка), с авторизацией — методы создателя (🔒).
 
 ## Соответствие NestJS → FastAPI
 
 | NestJS (методичка) | FastAPI (этот проект) |
 |---|---|
-| `User` / `Request` (Sequelize) | `models/user.py`, `models/vibration_isolator_request.py` (SQLAlchemy) + миграция `0002` |
 | `SessionService` (ioredis) | `modules/vibration_isolator_session/vibration_isolator_session_service.py` (redis-py) |
 | `UserService` | `modules/vibration_isolator_user/vibration_isolator_user_service.py` |
-| `AuthService` | `modules/vibration_isolator_users/vibration_isolator_auth_service.py` |
-| `AuthController` + `res.cookie(...)` | `modules/vibration_isolator_users/vibration_isolator_auth_controller.py` (`response.set_cookie`) |
-| `SessionGuard` + `@UseGuards` | `modules/vibration_isolator_users/vibration_isolator_session_guard.py` (`Depends`) |
-| `RequestService` / `RequestController` | `modules/vibration_isolator_request/*` |
-| `login.hbs`, `profile.hbs`, `AppController` | `templates/vibration_isolator_login.html`, `_register.html`, `_profile.html`, `api/vibration_isolator_auth_pages.py` |
+| `AuthService` | `modules/vibration_isolator_auth/vibration_isolator_auth_service.py` |
+| `AuthController` + `res.cookie(...)` | `modules/vibration_isolator_auth/vibration_isolator_auth_controller.py` (`response.set_cookie`) |
+| `SessionGuard` + `@UseGuards` | `modules/vibration_isolator_auth/vibration_isolator_session_guard.py` (`Depends`) |
+| `@ApiOperation`, `@ApiResponse` | `summary=`, `description=`, `responses=` у маршрутов |
+| Swagger `.addCookieAuth('sessionId')` | `APIKeyCookie` → замок 🔒 у методов создателя |
 | `cookie-parser` | встроено: `request.cookies` |
-| Swagger `.addCookieAuth('sessionId')` | `APIKeyCookie` → кнопка **Authorize** в `/docs` |
 
-## Маршруты API
-
-| Метод | Адрес | Доступ |
-|---|---|---|
-| POST | `/api/vibration_isolator_users/register` | все, ответ 201 (повтор email → 409) |
-| POST | `/api/vibration_isolator_users/login` | все, ставит куку |
-| POST | `/api/vibration_isolator_users/logout` | удаляет сессию и куку |
-| GET | `/api/vibration_isolator_users/me` | нужна кука (иначе 401) |
-| POST | `/api/vibration_isolator_requests` | нужна кука; `author_id` из сессии |
-| GET | `/api/vibration_isolator_requests` | user — свои, moderator — все |
-| GET | `/api/vibration_isolator_requests/{id}` | своя или moderator, иначе 403 |
-| PUT | `/api/vibration_isolator_requests/{id}/status` | только moderator, иначе 403 |
-
-HTML: `/login`, `/register`, `/profile` (без куки → редирект на `/login`), кнопка «Выход».
-
-## Учётные записи
-- Модератор (создаётся миграцией из `test_user`): **moderator@vibration.ru / 123**
-- Обычный пользователь — регистрируется сам (роль `user`).
+## Учётная запись
+**moderator@vibration.ru / 123** (id = 1, создатель 5 исходных виброизоляторов). Новые — через `register`.
 
 ## Запуск
 ```bash
-pip install -r requirements.txt   # добавилась библиотека redis
-docker-compose up -d              # + контейнер vibration_isolator_redis (порт 56379)
-alembic upgrade head              # миграция 0002: поля users + таблица заявок
-python main.py
+docker-compose up -d              # PostgreSQL + Adminer + Redis (порт 56379)
+alembic upgrade head              # до 0005
+python main.py                    # Swagger: http://127.0.0.1:8001/docs
+docker exec -it vibration_isolator_redis redis-cli   # KEYS vibration_isolator_session:*  → GET <ключ>
 ```
-Postman: импорт `postman/vibration_isolator_lr4.postman_collection.json` (13 запросов по порядку).
+Postman: импорт `postman/vibration_isolator_lr4.postman_collection.json`, значение куки из браузера
+(DevTools → Application → Cookies) вставить в переменную коллекции `vibration_isolator_session_id`.
+
+Диаграммы: `uml/vibration_isolator_lr4.mdj` (StarUML: диаграмма классов + sequence-диаграмма, у сообщений
+`signature` = методы доменов из диаграммы классов), PDF/PNG рядом.

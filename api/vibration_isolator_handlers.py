@@ -29,7 +29,7 @@ from models.vibration_isolator import (
     vibration_isolator_file_url,
 )
 from models.like import Like
-from modules.vibration_isolator.dto import VibrationIsolatorCreateDto
+from modules.vibration_isolator.dto import VibrationIsolatorCreateDto, VibrationIsolatorPublishDto
 from modules.vibration_isolator.services.vibration_isolator_service import VibrationIsolatorService
 from modules.vibration_isolator.vibration_isolator_module import get_vibration_isolator_service
 from pydantic import ValidationError
@@ -185,6 +185,20 @@ async def get_vibration_isolator_detail(
     row = {**row, "image_url": vibration_isolator_file_url(row["image"]),
            "video_url": vibration_isolator_file_url(row["video"])}
 
+    # Дополнительные поля услуги: атрибуты и их значения (вертикальная таблица)
+    attributes = (
+        await db.execute(
+            text("""
+                SELECT a.name, a.unit, v.value
+                FROM vibration_isolator_attribute_values v
+                JOIN vibration_isolator_attributes a ON a.id = v.attribute_id
+                WHERE v.vibration_isolator_id = :id
+                ORDER BY a.id
+            """),
+            {"id": vibration_isolator_id},
+        )
+    ).mappings().all()
+
     # id следующей карточки для кнопки «Далее» (по кругу)
     ids_result = await db.execute(
         select(VibrationIsolator.id)
@@ -202,6 +216,7 @@ async def get_vibration_isolator_detail(
         name="vibration_isolator_feed.html",
         context={
             "vibration_isolator": row,
+            "attributes": attributes,
             "next_id": next_id,
             "position": pos + 1,
             "total": len(active_ids),
@@ -267,39 +282,65 @@ async def delete_vibration_isolator(
 # vibration_isolator: Добавление — ORM
 # ---------------------------------------------------------------------------
 @vibration_isolator_router.get("/add")
-async def get_vibration_isolator_add_page(request: Request):
+async def get_vibration_isolator_add_page(
+    request: Request,
+    service: VibrationIsolatorService = Depends(get_vibration_isolator_service),
+):
+    """Шаг 1 (черновика нет): название, фото, видео + «Далее».
+    Шаг 2 (черновик есть): страница с заполненными полями + описание, 2 поля по теме + «Опубликовать»."""
+    return await vibration_isolator_render_add(request, service)
+
+
+async def vibration_isolator_render_add(request: Request, service: VibrationIsolatorService,
+                                        error: str | None = None, status_code: int = 200):
+    user = get_vibration_isolator_current_user()
+    try:
+        draft = await service.get_draft(user)
+    except HTTPException:
+        draft = None
     return vibration_isolator_templates.TemplateResponse(
-        request=request,
-        name="vibration_isolator_add.html",
-        context={"title": "Добавить виброизолятор", "error": None},
+        request=request, name="vibration_isolator_add.html",
+        context={"title": "Добавить виброизолятор", "draft": draft, "error": error},
+        status_code=status_code,
     )
+
+
+def vibration_isolator_error_text(error) -> str:
+    if isinstance(error, HTTPException):
+        return error.detail
+    return error.errors()[0]["msg"].removeprefix("Value error, ")
 
 
 @vibration_isolator_router.post("/add")
 async def add_vibration_isolator(
     request: Request,
-    # Поля после кнопки «Далее»
-    title: str = Form(...),
-    stiffness: str = Form(...),
-    freq: str = Form(...),
-    description: str = Form(""),          # необязательно
-    photo: UploadFile | None = File(None),  # необязательно
-    video: UploadFile | None = File(None),  # необязательно
+    title: str = Form(...),                 # шаг «Далее»: название
+    photo: UploadFile | None = File(None),  # + фото
+    video: UploadFile | None = File(None),  # + видео
     service: VibrationIsolatorService = Depends(get_vibration_isolator_service),
 ):
-    """Та же бизнес-логика, что в REST API: создаём черновик (файлы → MinIO) и сразу публикуем."""
-    user = get_vibration_isolator_current_user()
+    """Кнопка «Далее» — создаётся черновик (та же бизнес-логика, что в REST API)."""
     try:
-        dto = VibrationIsolatorCreateDto(title=title, stiffness=stiffness, freq=freq,
-                                         description=description or None)
-        draft = await service.create_draft(user, dto, photo, video)
-        await service.publish(draft.id, user)
+        await service.create_draft(get_vibration_isolator_current_user(),
+                                   VibrationIsolatorCreateDto(title=title), photo, video)
     except (ValidationError, HTTPException) as error:
-        message = (error.detail if isinstance(error, HTTPException)
-                   else error.errors()[0]["msg"].removeprefix("Value error, "))
-        return vibration_isolator_templates.TemplateResponse(
-            request=request, name="vibration_isolator_add.html",
-            context={"title": "Добавить виброизолятор", "error": message}, status_code=400,
-        )
-    # Сразу открываем новую карточку в ленте
-    return RedirectResponse(url=f"/vibration_isolator/{draft.id}", status_code=303)
+        return await vibration_isolator_render_add(request, service, vibration_isolator_error_text(error), 400)
+    return RedirectResponse(url="/add", status_code=303)   # открываем шаг 2
+
+
+@vibration_isolator_router.post("/add/publish")
+async def publish_vibration_isolator_page(
+    request: Request,
+    draft_id: int = Form(...),
+    description: str = Form(""),            # шаг «Опубликовать»: описание (необязательно)
+    stiffness: str = Form(...),             # + жёсткость
+    freq: str = Form(...),                  # + частота
+    service: VibrationIsolatorService = Depends(get_vibration_isolator_service),
+):
+    """Кнопка «Опубликовать» — черновик становится опубликованным."""
+    try:
+        dto = VibrationIsolatorPublishDto(description=description or None, stiffness=stiffness, freq=freq)
+        await service.publish(draft_id, get_vibration_isolator_current_user(), dto)
+    except (ValidationError, HTTPException) as error:
+        return await vibration_isolator_render_add(request, service, vibration_isolator_error_text(error), 400)
+    return RedirectResponse(url=f"/vibration_isolator/{draft_id}", status_code=303)

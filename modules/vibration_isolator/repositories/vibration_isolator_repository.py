@@ -6,6 +6,7 @@ from sqlalchemy import select, or_, func, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.like import Like
+from models.vibration_isolator_attribute import VibrationIsolatorAttribute, VibrationIsolatorAttributeValue
 from models.vibration_isolator import (
     VibrationIsolator,
     VIBRATION_ISOLATOR_STATUS_DRAFT,
@@ -33,10 +34,6 @@ class VibrationIsolatorRepository:
             query = query.where(VibrationIsolator.stiffness >= filters.min_stiffness)
         if filters.max_stiffness is not None:
             query = query.where(VibrationIsolator.stiffness <= filters.max_stiffness)
-        if filters.min_freq is not None:
-            query = query.where(VibrationIsolator.freq >= filters.min_freq)
-        if filters.max_freq is not None:
-            query = query.where(VibrationIsolator.freq <= filters.max_freq)
         result = await self.db.execute(query.order_by(VibrationIsolator.id))
         return list(result.scalars().all())
 
@@ -84,6 +81,19 @@ class VibrationIsolatorRepository:
         item = await self.find_by_id(vibration_isolator_id)
         await self.db.refresh(item)
         return item
+
+    # ---------------- vibration_isolator: атрибуты (доп. поля услуги) ----------------
+    async def find_attributes(self, vibration_isolator_id: int) -> list[dict]:
+        """Наименования атрибутов и их значения для услуги (вертикальная таблица значений)."""
+        result = await self.db.execute(
+            select(VibrationIsolatorAttribute.name, VibrationIsolatorAttribute.unit,
+                   VibrationIsolatorAttributeValue.value)
+            .join(VibrationIsolatorAttributeValue,
+                  VibrationIsolatorAttributeValue.attribute_id == VibrationIsolatorAttribute.id)
+            .where(VibrationIsolatorAttributeValue.vibration_isolator_id == vibration_isolator_id)
+            .order_by(VibrationIsolatorAttribute.id)
+        )
+        return [{"name": n, "unit": u, "value": v} for n, u, v in result.all()]
 
     # ---------------- vibration_isolator: лайки ----------------
     async def is_liked(self, user_id: int, vibration_isolator_id: int) -> bool:

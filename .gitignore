@@ -15,3 +15,6 @@ static/vibration_isolator_uploads/
 # IDE
 .vscode/
 .idea/
+
+_shots/
+node_modules/
